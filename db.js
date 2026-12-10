@@ -1868,12 +1868,12 @@ module.exports.CreateDB = function (parent, func) {
                     }
                     query = query + ") ORDER BY time DESC";
                 } else {
-                    query = query + 'JOIN eventids ON id = fkid WHERE (domain = $1 AND userid = $2 AND (target IN (' + dbMergeSqlArray(ids) + '))';
+                    query = query + 'WHERE (domain = $1 AND (userid = $2 OR id IN (SELECT fkid FROM eventids WHERE target IN (' + dbMergeSqlArray(ids) + ')))';
                     if (filter != null) {
                         query = query + " AND action = $3";
                         dataarray.push(filter);
                     }
-                    query = query + ") GROUP BY id ORDER BY time DESC";
+                    query = query + ") ORDER BY time DESC";
                 }
                 sqlDbQuery(query, dataarray, func);
             };
@@ -1889,12 +1889,12 @@ module.exports.CreateDB = function (parent, func) {
                         query = query + ") ORDER BY time DESC LIMIT $3";
                     }
                 } else {
-                    query = query + "JOIN eventids ON id = fkid WHERE (domain = $1 AND userid = $2 AND (target IN (" + dbMergeSqlArray(ids) + "))";
+                    query = query + "WHERE (domain = $1 AND (userid = $2 OR id IN (SELECT fkid FROM eventids WHERE target IN (" + dbMergeSqlArray(ids) + ")))";
                     if (filter != null) {
-                        query = query + " AND action = $3) GROUP BY id ORDER BY time DESC LIMIT $4";
+                        query = query + " AND action = $3) ORDER BY time DESC LIMIT $4";
                         dataarray.push(filter);
                     } else {
-                        query = query + ") GROUP BY id ORDER BY time DESC LIMIT $3";
+                        query = query + ") ORDER BY time DESC LIMIT $3";
                     }
                 }
                 dataarray.push(limit);
@@ -2418,13 +2418,13 @@ module.exports.CreateDB = function (parent, func) {
                     query = query + ") ORDER BY time DESC";
                 } else {
                     if (ids.length == 0) { ids = ''; } // MySQL can't handle a query with IN() on an empty array, we have to use an empty string instead.
-                    query = query + "JOIN eventids ON id = fkid WHERE (domain = $1 AND userid = $2 AND (target = ANY ($3))";
+                    query = query + "WHERE (domain = $1 AND (userid = $2 OR id IN (SELECT fkid FROM eventids WHERE target = ANY ($3)))";
                     dataarray.push(ids);
                     if (filter != null) {
                         query = query + " AND action = $4";
                         dataarray.push(filter);
                     }
-                    query = query + ") GROUP BY id ORDER BY time DESC";
+                    query = query + ") ORDER BY time DESC";
                 }
                 sqlDbQuery(query, dataarray, func);
             };
@@ -2441,13 +2441,13 @@ module.exports.CreateDB = function (parent, func) {
                     }
                 } else {
                     if (ids.length == 0) { ids = ''; } // MySQL can't handle a query with IN() on an empty array, we have to use an empty string instead.
-                    query = query + "JOIN eventids ON id = fkid WHERE (domain = $1 AND userid = $2 AND (target = ANY ($3))";
+                    query = query + "WHERE (domain = $1 AND (userid = $2 OR id IN (SELECT fkid FROM eventids WHERE target = ANY ($3)))";
                     dataarray.push(ids);
                     if (filter != null) {
-                        query = query + " AND action = $4) GROUP BY id ORDER BY time DESC LIMIT $5";
+                        query = query + " AND action = $4) ORDER BY time DESC LIMIT $5";
                         dataarray.push(filter);
                     } else {
-                        query = query + ") GROUP BY id ORDER BY time DESC LIMIT $4";
+                        query = query + ") ORDER BY time DESC LIMIT $4";
                     }
                 }
                 dataarray.push(limit);
@@ -2673,7 +2673,7 @@ module.exports.CreateDB = function (parent, func) {
                     query = query + ") ORDER BY time DESC";
                 } else {
                     if (ids.length == 0) { ids = ''; } // MySQL can't handle a query with IN() on an empty array, we have to use an empty string instead.
-                    query = query + "WHERE (domain = ? AND userid = ? AND id IN (SELECT fkid FROM eventids WHERE target IN (?))";
+                    query = query + "WHERE (domain = ? AND (userid = ? OR id IN (SELECT fkid FROM eventids WHERE target IN (?)))";
                     dataarray.push(ids);
                     if (filter != null) {
                         query = query + " AND action = ?";
@@ -2695,7 +2695,7 @@ module.exports.CreateDB = function (parent, func) {
                     query = query + ") ORDER BY time DESC LIMIT ?";
                 } else {
                     if (ids.length == 0) { ids = ''; } // MySQL can't handle a query with IN() on an empty array, we have to use an empty string instead.
-                    query = query + "WHERE (domain = ? AND userid = ? AND id IN (SELECT fkid FROM eventids WHERE target IN (?))";
+                    query = query + "WHERE (domain = ? AND (userid = ? OR id IN (SELECT fkid FROM eventids WHERE target IN (?)))";
                     dataarray.push(ids);
                     if (filter != null) {
                         query = query + " AND action = ?";
