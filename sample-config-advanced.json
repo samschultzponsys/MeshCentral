@@ -231,6 +231,7 @@
       "_activeSessionsPanel": { "enabled": true, "defaultScope": "own", "allowAllScope": "fulladmin" },
       "_keepRemoteSessions": { "allow": [ "user//admin", "ugrp//xxxxxxxxxxxxxxxxx" ], "sessions": [ "desktop", "terminal", "files" ], "max": 4 },
       "_deviceNesting": "optin",
+      "_deviceNestingMarker": "arrow",
       "_userSessionsSort": "Username",
       "_newAccounts": true,
       "_newAccountsUserGroups": [ "ugrp//xxxxxxxxxxxxxxxxx" ],

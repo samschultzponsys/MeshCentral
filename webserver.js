@@ -491,6 +491,12 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         return 'optin';
     }
 
+    // Return the marker shown in front of child devices in the device list: 'arrow' (default), 'dash' or 'diamond'
+    function getDeviceNestingMarker(domain) {
+        var v = (typeof domain.devicenestingmarker == 'string') ? domain.devicenestingmarker.toLowerCase() : '';
+        return ((v == 'dash') || (v == 'diamond')) ? v : 'arrow';
+    }
+
     obj.cleanDevice = function (device) {
         // Check device links, if a link points to an unknown user, remove it.
         if (device.links != null) {
@@ -3615,7 +3621,8 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                     fileCommander: encodeURIComponent(JSON.stringify(((domain.filecommander != null) && (typeof domain.filecommander == 'object')) ? domain.filecommander : {})).replace(/'/g, '%27'),
                     keepRemoteSessions: encodeURIComponent(JSON.stringify(getKeepRemoteSessions(domain, user))).replace(/'/g, '%27'),
                     activeSessionsPanel: encodeURIComponent(JSON.stringify(getActiveSessionsPanelSettings(domain, user))).replace(/'/g, '%27'),
-                    deviceNesting: getDeviceNestingMode(domain)
+                    deviceNesting: getDeviceNestingMode(domain),
+                    deviceNestingMarker: getDeviceNestingMarker(domain)
                 }, dbGetFunc.req, domain, uiViewMode), user);
             }
             xdbGetFunc.req = req;
