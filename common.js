@@ -36,6 +36,13 @@ module.exports.IsFilenameValid = (function () { var x1 = /^[^\\/:\*\?"<>\|]+$/, 
 module.exports.makeFilename = function (v) { return v.split('\\').join('').split('/').join('').split(':').join('').split('*').join('').split('?').join('').split('"').join('').split('<').join('').split('>').join('').split('|').join('').split(' ').join('').split('\'').join(''); }
 module.exports.joinPath = function (base, path_) { return path.isAbsolute(path_) ? path_ : path.join(base, path_); }
 
+// express.static answers a path the file system refuses with a 500 that is logged and, unless NODE_ENV is production, shows the full
+// path. Any client can send such paths to a Windows server (NTFS attribute names like folder::$DATA fail with EPERM): treat them as missing files.
+module.exports.serveStatic = function (express, folder) {
+    const serve = express.static(folder);
+    return function (req, res, next) { serve(req, res, function (err) { next(((err != null) && (err.syscall != null) && !res.headersSent) ? null : err); }); };
+};
+
 // Move an element from one position in an array to a new position
 module.exports.ArrayElementMove = function(arr, from, to) { arr.splice(to, 0, arr.splice(from, 1)[0]); };
 
@@ -205,7 +212,10 @@ module.exports.validateArray = function (array, minlen, maxlen) { return ((array
 module.exports.validateStrArray = function (array, minlen, maxlen) { if (((array != null) && Array.isArray(array)) == false) return false; for (var i in array) { if ( (typeof array[i] != 'string') || ((minlen != null) && (array[i].length < minlen)) || ((maxlen != null) && (array[i].length > maxlen))) return false; } return true; };
 module.exports.validateObject = function (obj) { return ((obj != null) && (typeof obj == 'object')); };
 module.exports.validateEmail = function (email, minlen, maxlen) { if (module.exports.validateString(email, minlen, maxlen) == false) return false; var emailReg = /^(([^<>()\[\]\\.,;:\s@"]+(\.[^<>()\[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/; return emailReg.test(email); };
-module.exports.validateUsername = function (username, minlen, maxlen) { return (module.exports.validateString(username, minlen, maxlen) && (username.indexOf(' ') == -1) && (username.indexOf('"') == -1) && (username.indexOf(',') == -1)); };
+// Check the last part of a 'user/domain/name' or 'mesh/domain/id' identifier before it is used as a folder name (as 'user-name').
+// SSO identifiers like '~oidc:xxx' must stay valid, so this is not IsFilenameValid(): it only rejects empty, '.', '..', path separators and NUL.
+module.exports.validateObjectIdSegment = function (x) { return ((typeof x == 'string') && (x.length > 0) && (x != '.') && (x != '..') && (x.indexOf('/') == -1) && (x.indexOf('\\') == -1) && (x.indexOf('\0') == -1)); };
+module.exports.validateUsername = function (username, minlen, maxlen) { return (module.exports.validateString(username, minlen, maxlen) && (username.indexOf(' ') == -1) && (username.indexOf('"') == -1) && (username.indexOf(',') == -1) && (username.indexOf('/') == -1) && (username.indexOf('\\') == -1)); };
 module.exports.isAlphaNumeric = function (str) { return (str.match(/^[A-Za-z0-9]+$/) != null); };
 module.exports.validateAlphaNumericArray = function (array, minlen, maxlen) { if (((array != null) && Array.isArray(array)) == false) return false; for (var i in array) { if ((typeof array[i] != 'string') || (module.exports.isAlphaNumeric(array[i]) == false) || ((minlen != null) && (array[i].length < minlen)) || ((maxlen != null) && (array[i].length > maxlen)) ) return false; } return true; };
 module.exports.getEmailDomain = function(email) {

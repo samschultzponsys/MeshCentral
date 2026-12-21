@@ -230,6 +230,7 @@
       "_collapseGroups": true,
       "_activeSessionsPanel": { "enabled": true, "defaultScope": "own", "allowAllScope": "fulladmin" },
       "_keepRemoteSessions": { "allow": [ "user//admin", "ugrp//xxxxxxxxxxxxxxxxx" ], "sessions": [ "desktop", "terminal", "files" ], "max": 4 },
+      "_deviceNesting": "optin",
       "_userSessionsSort": "Username",
       "_newAccounts": true,
       "_newAccountsUserGroups": [ "ugrp//xxxxxxxxxxxxxxxxx" ],

@@ -2314,6 +2314,12 @@
               "frameSrc": { "type": [ "string", "array" ], "items": { "type": "string" }, "description": "Extra https origins to allow in the frame-src of the Content-Security-Policy, for sites the links redirect to." }
             }
           },
+          "deviceNesting": {
+            "type": [ "boolean", "string" ],
+            "enum": [ true, false, "off", "optin", "optout", "on", "always" ],
+            "default": "optin",
+            "description": "Device nesting lets users set a parent device for other devices in the same device group, child devices are then shown indented under their parent and can be expanded and collapsed. This is only organizational and does not change any rights. \"optin\" (default): users turn on nested display with the \"Nested\" checkbox. \"optout\" or true: nested display is on by default and users can turn it off. \"always\": nested display is always on. \"off\" or false: the feature is disabled."
+          },
           "terminalUserVariable": {
             "type": "string",
             "enum": [

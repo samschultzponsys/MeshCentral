@@ -482,6 +482,15 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
     });
 
     // Clean up a device, used before saving it in the database
+    // Device nesting mode for the device list: 'off', 'optin' (default), 'optout' or 'always'
+    function getDeviceNestingMode(domain) {
+        var v = domain.devicenesting;
+        if ((v === false) || (v === 'off')) return 'off';
+        if ((v === true) || (v === 'on') || (v === 'optout')) return 'optout';
+        if ((v === 'always') || (v === 'forced')) return 'always';
+        return 'optin';
+    }
+
     obj.cleanDevice = function (device) {
         // Check device links, if a link points to an unknown user, remove it.
         if (device.links != null) {
@@ -788,7 +797,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                                 db.Set(ugroup);
 
                                 // Notify user group change
-                                var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msgid: 71, msgArgs: [user.name, ugroup.name], msg: 'Added user ' + user.name + ' to user group ' + ugroup.name, addUserDomain: domain.id };
+                                var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msgid: 71, msgArgs: [user.name, ugroup.name], msg: 'Added user ' + user.name + ' to user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                                 if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user group. Another event will come.
                                 parent.DispatchEvent(['*', ugroup._id, user._id], obj, event);
                             }
@@ -973,6 +982,16 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         if ((domain.userblockedip != null) && (checkIpAddressEx(req, res, domain.userblockedip, true, domain.ipblockeduserredirect) == true)) { obj.blockedUsers++; return null; }
         if ((domain.userallowedip != null) && (checkIpAddressEx(req, res, domain.userallowedip, false, domain.ipblockeduserredirect) == false)) { obj.blockedUsers++; return null; }
         return domain;
+    }
+
+    // Returns true if a user is allowed to connect from this address. Unlike checkUserIpAddress(), the connection is left open.
+    function isUserIpAddressAllowed(req, domain) {
+        const settings = parent.config.settings;
+        if ((settings.userblockedip != null) && (checkIpAddressEx(req, null, settings.userblockedip, null) == true)) { return false; }
+        if ((settings.userallowedip != null) && (checkIpAddressEx(req, null, settings.userallowedip, null) == false)) { return false; }
+        if ((domain.userblockedip != null) && (checkIpAddressEx(req, null, domain.userblockedip, null) == true)) { return false; }
+        if ((domain.userallowedip != null) && (checkIpAddressEx(req, null, domain.userallowedip, null) == false)) { return false; }
+        return true;
     }
 
     // Check if the source IP address is allowed, return domain if allowed
@@ -1893,7 +1912,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                                             db.Set(ugroup);
 
                                             // Notify user group change
-                                            var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Added user ' + user.name + ' to user group ' + ugroup.name, addUserDomain: domain.id };
+                                            var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Added user ' + user.name + ' to user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                                             if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user group. Another event will come.
                                             parent.DispatchEvent(['*', ugroup._id, user._id], obj, event);
                                         }
@@ -2396,6 +2415,14 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         render(req, res, getRenderPage('invite', req, domain), getRenderArgs({ messageid: 100 }, req, domain)); // Bad invitation code
     }
 
+    // Return true if x only uses the alphabet of a cookie made by parent.encodeCookie(): base64 with '+' and '/' replaced by
+    // '@' and '$' (plus '-' and '_' for base64url) and up to two '=' of padding, or hex digits if "CookieEncoding" is "hex".
+    function isCookieString(x) {
+        if ((typeof x != 'string') || (x.length == 0) || (x.length > 8192)) return false;
+        if (obj.args.cookieencoding == 'hex') return /^[0-9a-fA-F]+$/.test(x);
+        return /^[A-Za-z0-9@$_\-]+={0,2}$/.test(x);
+    }
+
     // Called to render the MSTSC (RDP) or SSH web page
     function handleMSTSCRequest(req, res, page) {
         const domain = getDomain(req);
@@ -2432,6 +2459,10 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         if (obj.force2factorPending(domain, user, req)) { res.sendStatus(401); return; } // 2FA setup is still required for this account
 
         if (req.query.ws != null) {
+            // The relay cookie is placed in the page ('{{{cookie}}}' in views/mstsc.handlebars and views/ssh.handlebars), so only
+            // accept values made of the cookie alphabet.
+            if (isCookieString(req.query.ws) == false) { res.sendStatus(404); return; }
+
             // This is a query with a websocket relay cookie, check that the cookie is valid and use it.
             var rcookie = parent.decodeCookie(req.query.ws, parent.loginCookieEncryptionKey, 60); // Cookie with 1 hour timeout
             if ((rcookie != null) && (rcookie.domainid == domain.id) && (rcookie.nodeid != null) && (rcookie.tcpport != null)) {
@@ -2719,7 +2750,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
 
                                 // Notify user group change
                                 var change = 'Removed user ' + deluser.name + ' from user group ' + ugroup.name;
-                                var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Removed user ' + deluser.name + ' from user group ' + ugroup.name, addUserDomain: domain.id };
+                                var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Removed user ' + deluser.name + ' from user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                                 if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user group. Another event will come.
                                 parent.DispatchEvent(['*', ugroup._id, user._id, deluser._id], obj, event);
                             }
@@ -3033,7 +3064,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                                 db.Set(ugroup);
 
                                 // Notify user group change
-                                var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Added user ' + user.name + ' to user group ' + ugroup.name, addUserDomain: domain.id };
+                                var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Added user ' + user.name + ' to user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                                 if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user group. Another event will come.
                                 parent.DispatchEvent(['*', ugroup._id, user._id], obj, event);
                             }
@@ -3366,7 +3397,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                                 db.Set(ugroup);
 
                                 // Notify user group change
-                                var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Added user ' + user2.name + ' to user group ' + ugroup.name, addUserDomain: domain.id };
+                                var event = { etype: 'ugrp', ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msg: 'Added user ' + user2.name + ' to user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                                 if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user group. Another event will come.
                                 parent.DispatchEvent(['*', ugroup._id, user2._id], obj, event);
                             }
@@ -3583,7 +3614,8 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                     collapseGroups: (domain.collapsegroups ? 'true' : 'false'),
                     fileCommander: encodeURIComponent(JSON.stringify(((domain.filecommander != null) && (typeof domain.filecommander == 'object')) ? domain.filecommander : {})).replace(/'/g, '%27'),
                     keepRemoteSessions: encodeURIComponent(JSON.stringify(getKeepRemoteSessions(domain, user))).replace(/'/g, '%27'),
-                    activeSessionsPanel: encodeURIComponent(JSON.stringify(getActiveSessionsPanelSettings(domain, user))).replace(/'/g, '%27')
+                    activeSessionsPanel: encodeURIComponent(JSON.stringify(getActiveSessionsPanelSettings(domain, user))).replace(/'/g, '%27'),
+                    deviceNesting: getDeviceNestingMode(domain)
                 }, dbGetFunc.req, domain, uiViewMode), user);
             }
             xdbGetFunc.req = req;
@@ -4886,6 +4918,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
     obj.getServerFilePath = function (user, domain, path, write) {
         var splitpath = path.split('/'), serverpath = obj.path.join(obj.filespath, 'domain'), filename = '';
         if ((splitpath.length < 3) || (splitpath[0] != 'user' && splitpath[0] != 'mesh' && splitpath[0] != 'ugrp' && splitpath[0] != 'shared') || (splitpath[1] != domain.id)) return null; // Basic validation
+        if (obj.common.validateObjectIdSegment(splitpath[2]) == false) return null; // The user or mesh id is used as a folder name
         var objid = splitpath[0] + '/' + splitpath[1] + '/' + splitpath[2];
         if (splitpath[0] == 'user' && (objid != user._id)) return null; // User validation, only self allowed
         if (splitpath[0] == 'mesh') { if ((obj.GetMeshRights(user, objid) & 32) == 0) { return null; } } // Check mesh server file rights
@@ -7889,7 +7922,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         // Setup all sharing domains and check if auth strategies need setup
         var setupSSO = false
         for (var i in parent.config.domains) {
-            if ((parent.config.domains[i].dns == null) && (parent.config.domains[i].share != null)) { obj.app.use(parent.config.domains[i].url, obj.express.static(parent.config.domains[i].share)); }
+            if ((parent.config.domains[i].dns == null) && (parent.config.domains[i].share != null)) { obj.app.use(parent.config.domains[i].url, obj.common.serveStatic(obj.express, parent.config.domains[i].share)); }
             if (typeof parent.config.domains[i].authstrategies == 'object') { setupSSO = true };
         }
 
@@ -8490,7 +8523,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
 
                 // Setup any .well-known folders
                 var p = obj.parent.path.join(obj.parent.datapath, '.well-known' + ((parent.config.domains[i].id == '') ? '' : ('-' + parent.config.domains[i].id)));
-                if (obj.parent.fs.existsSync(p)) { obj.app.use(url + '.well-known', obj.express.static(p)); }
+                if (obj.parent.fs.existsSync(p)) { obj.app.use(url + '.well-known', obj.common.serveStatic(obj.express, p)); }
 
                 // Setup the alternative agent-only port
                 if (obj.agentapp) {
@@ -8726,7 +8759,12 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
 
                     obj.fs.stat(themeFilePath, function (err, stats) {
                         if (err || !stats.isFile()) return next();
-                        res.sendFile(themeFilePath);
+                        // folder::$BITMAP stats as a file on Windows but cannot be opened: treat that as a missing file (see common.serveStatic),
+                        // and handle everything else as express does without a callback.
+                        res.sendFile(themeFilePath, function (err) {
+                            if ((err == null) || (err.code == 'ECONNABORTED') || (err.syscall == 'write')) return;
+                            next(((err.syscall != null) && !res.headersSent) ? null : err);
+                        });
                     });
                 } else {
                     next();
@@ -8777,15 +8815,15 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                 obj.app.use(url, function(req, res, next){
                     var domain = getDomain(req);
                     if (domain.webpublicpath != null) { // Use domain public path
-                        obj.express.static(domain.webpublicpath)(req, res, next);
+                        obj.common.serveStatic(obj.express, domain.webpublicpath)(req, res, next);
                     } else if (obj.parent.webPublicOverridePath != null) { // Use override path
-                        obj.express.static(obj.parent.webPublicOverridePath)(req, res, next);
+                        obj.common.serveStatic(obj.express, obj.parent.webPublicOverridePath)(req, res, next);
                     } else { // carry on and use default public path
                         next();
                     }
                 });
                 // Indicates to ExpressJS that the default public folder should be used to serve static files.
-                obj.app.use(url, obj.express.static(obj.parent.webPublicPath));
+                obj.app.use(url, obj.common.serveStatic(obj.express, obj.parent.webPublicPath));
 
                 // Start regular disconnection list flush every 2 minutes.
                 obj.wsagentsDisconnectionsTimer = setInterval(function () { obj.wsagentsDisconnections = {}; }, 120000);
@@ -9727,6 +9765,15 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                 if (domain == null) { parent.debug('web', 'WSERROR: Got no domain, user auth required.'); return; }
             }
 
+            // When authentication is optional, agents and device share guests can connect from any address, but users must still be in the allowed IP list.
+            const userIpAllowed = (noAuthOk != true) || isUserIpAddressAllowed(req, domain);
+            if ((userIpAllowed == false) && ((req.headers['x-meshauth'] != null) || ((req.query.user != null) && (req.query.pass != null)))) {
+                parent.debug('web', 'WSERROR: User login from an address that is not allowed.');
+                obj.blockedUsers++;
+                try { ws.send(JSON.stringify({ action: 'close', cause: 'noauth', msg: 'noauth-5' })); ws.close(); ws._socket.resume(); } catch (e) { }
+                return;
+            }
+
             // Check if inner authentication is requested
             if (req.headers['x-meshauth'] === '*') { func(ws, req, domain, null); return; }
 
@@ -9860,6 +9907,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                 if ((cookie == null) && (obj.parent.multiServer != null)) { cookie = obj.parent.decodeCookie(req.query.auth, obj.parent.serverKey, 60); } // Try the server key
                 if ((cookie != null) && (checkAuthCookie(cookie, req) == false)) { cookie = null; } // Check the IP and session binding
                 if ((cookie != null) && (allowShareGuest !== true) && isDeviceShareGuestCookie(cookie)) { cookie = null; } // Device share guest cookies are for the shared device relay only
+                if ((cookie != null) && (userIpAllowed == false) && (isDeviceShareGuestCookie(cookie) == false)) { obj.blockedUsers++; cookie = null; } // User cookies are only accepted from an allowed address
                 if ((cookie != null) && (cookie.userid != null) && (obj.users[cookie.userid]) && (cookie.domainid == domain.id) && (cookie.userid.split('/')[1] == domain.id)) {
                     // Valid cookie, we are authenticated. Cookie of format { userid: 'user//name', domain: '' }
                     if ((cookie.x != null) && (req.session != null) && (req.session.x == null)) { req.session.x = cookie.x; } // Cookies issued over this connection stay bound to the same web session
@@ -9989,13 +10037,13 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                 return;
             }
 
-            if (obj.args.user && obj.users['user/' + domain.id + '/' + obj.args.user.toLowerCase()]) {
+            if (userIpAllowed && obj.args.user && obj.users['user/' + domain.id + '/' + obj.args.user.toLowerCase()]) {
                 // A default user is active
                 func(ws, req, domain, obj.users['user/' + domain.id + '/' + obj.args.user.toLowerCase()]);
                 return;
             }
 
-            if (req.session && (req.session.userid != null) && (req.session.userid.split('/')[1] == domain.id) && (obj.users[req.session.userid])) {
+            if (userIpAllowed && req.session && (req.session.userid != null) && (req.session.userid.split('/')[1] == domain.id) && (obj.users[req.session.userid])) {
                 // This user is logged in using the ExpressJS session
                 func(ws, req, domain, obj.users[req.session.userid]);
                 return;
@@ -10607,6 +10655,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         delete user2.hash;
         delete user2.passhint;
         delete user2.salt;
+        delete user2.oldpasswords;
         delete user2.type;
         delete user2.domain;
         delete user2.subscriptions;
@@ -11766,7 +11815,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                 if (db.changeStream == false) { obj.userGroups[ugrpid] = ugrp; }
 
                 // Event the user group creation
-                var event = { etype: 'ugrp', ugrpid: ugrpid, name: ugrp.name, action: 'createusergroup', links: ugrp.links, msgid: 69, msgArgv: [ugrp.name], msg: 'User group created: ' + ugrp.name, ugrpdomain: domain.id };
+                var event = { etype: 'ugrp', ugrpid: ugrpid, name: ugrp.name, action: 'createusergroup', links: ugrp.links, msgid: 69, msgArgv: [ugrp.name], msg: 'User group created: ' + ugrp.name, domain: domain.id };
                 parent.DispatchEvent(['*', ugrpid, user._id], obj, event); // Even if DB change stream is active, this event must be acted upon.
 
                 // Log in the auth log
@@ -11792,7 +11841,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                 db.Set(ugrp);
 
                 // Notify user group change
-                var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugrp._id, name: ugrp.name, desc: ugrp.desc, action: 'usergroupchange', links: ugrp.links, msgid: 71, msgArgs: [user.name, ugrp.name], msg: 'Added user(s) ' + user.name + ' to user group ' + ugrp.name, addUserDomain: domain.id };
+                var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugrp._id, name: ugrp.name, desc: ugrp.desc, action: 'usergroupchange', links: ugrp.links, msgid: 71, msgArgs: [user.name, ugrp.name], msg: 'Added user(s) ' + user.name + ' to user group ' + ugrp.name, domain: ugrp._id.split('/')[1] };
                 if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user group. Another event will come.
                 parent.DispatchEvent(['*', ugrp._id, user._id], obj, event);
 
