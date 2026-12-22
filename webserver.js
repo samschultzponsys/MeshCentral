@@ -3622,7 +3622,8 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                     keepRemoteSessions: encodeURIComponent(JSON.stringify(getKeepRemoteSessions(domain, user))).replace(/'/g, '%27'),
                     activeSessionsPanel: encodeURIComponent(JSON.stringify(getActiveSessionsPanelSettings(domain, user))).replace(/'/g, '%27'),
                     deviceNesting: getDeviceNestingMode(domain),
-                    deviceNestingMarker: getDeviceNestingMarker(domain)
+                    deviceNestingMarker: getDeviceNestingMarker(domain),
+                    deviceNestingFocus: (domain.devicenestingfocus === true) ? 'true' : 'false'
                 }, dbGetFunc.req, domain, uiViewMode), user);
             }
             xdbGetFunc.req = req;

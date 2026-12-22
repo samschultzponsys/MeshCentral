@@ -232,6 +232,7 @@
       "_keepRemoteSessions": { "allow": [ "user//admin", "ugrp//xxxxxxxxxxxxxxxxx" ], "sessions": [ "desktop", "terminal", "files" ], "max": 4 },
       "_deviceNesting": "optin",
       "_deviceNestingMarker": "arrow",
+      "_deviceNestingFocus": false,
       "_userSessionsSort": "Username",
       "_newAccounts": true,
       "_newAccountsUserGroups": [ "ugrp//xxxxxxxxxxxxxxxxx" ],
