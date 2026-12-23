@@ -497,6 +497,14 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         return ((v == 'dash') || (v == 'diamond')) ? v : 'arrow';
     }
 
+    // Return how the device list blurs the other devices while a parent device is open: 'off' (default), 'all' or 'single'
+    function getDeviceNestingFocus(domain) {
+        var v = domain.devicenestingfocus;
+        if ((v === true) || (v === 'all') || (v === 'on')) return 'all';
+        if (v === 'single') return 'single';
+        return 'off';
+    }
+
     obj.cleanDevice = function (device) {
         // Check device links, if a link points to an unknown user, remove it.
         if (device.links != null) {
@@ -3623,7 +3631,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
                     activeSessionsPanel: encodeURIComponent(JSON.stringify(getActiveSessionsPanelSettings(domain, user))).replace(/'/g, '%27'),
                     deviceNesting: getDeviceNestingMode(domain),
                     deviceNestingMarker: getDeviceNestingMarker(domain),
-                    deviceNestingFocus: (domain.devicenestingfocus === true) ? 'true' : 'false'
+                    deviceNestingFocus: getDeviceNestingFocus(domain)
                 }, dbGetFunc.req, domain, uiViewMode), user);
             }
             xdbGetFunc.req = req;
