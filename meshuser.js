@@ -62,6 +62,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
     const MESHRIGHT_NOREGISTRY          = 0x00400000; // 4194304
     const MESHRIGHT_NOSOFTWARE          = 0x00800000; // 8388608
     const MESHRIGHT_ADMIN               = 0xFFFFFFFF;
+    const MESHRIGHT_RESTRICTIONS        = MESHRIGHT_REMOTEVIEWONLY | MESHRIGHT_NOTERMINAL | MESHRIGHT_NOFILES | MESHRIGHT_NOAMT | MESHRIGHT_DESKLIMITEDINPUT | MESHRIGHT_LIMITEVENTS | MESHRIGHT_NODESKTOP | MESHRIGHT_NOREGISTRY | MESHRIGHT_NOSOFTWARE;
 
     // Site rights
     const SITERIGHT_SERVERBACKUP        = 0x00000001; // 1
@@ -78,6 +79,28 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
     const SITERIGHT_ALLEVENTS           = 0x00000800; // 2048
     const SITERIGHT_NONEWDEVICES        = 0x00001000; // 4096
     const SITERIGHT_ADMIN               = 0xFFFFFFFF;
+
+    // Site rights that give power beyond the account that holds them: server backup (full database download), user management,
+    // server restore and server update (replace server data or code), user group management (can link users and groups to
+    // device groups), recordings (every recorded session) and all events. A user manager (SITERIGHT_MANAGEUSERS) who does not
+    // hold one of these rights can't reset, edit or delete an account that does. Restriction flags (locked, no new groups, no tools, lock
+    // settings, no new devices) and Server Files (the account's own file storage) are not privileges and are ignored. The
+    // edituser site rights mask below already stops a user manager from granting rights it does not hold.
+    const SITERIGHT_PRIVILEGED = SITERIGHT_SERVERBACKUP | SITERIGHT_MANAGEUSERS | SITERIGHT_SERVERRESTORE | SITERIGHT_SERVERUPDATE | SITERIGHT_USERGROUPS | SITERIGHT_RECORDINGS | SITERIGHT_ALLEVENTS;
+
+    // Return true if the target account holds a privileged site right that this (non full administrator) user does not hold.
+    function targetHasPrivilegesWeLack(target) {
+        if ((target == null) || (user.siteadmin === SITERIGHT_ADMIN)) return false;
+        if (target.siteadmin === SITERIGHT_ADMIN) return true;
+        const targetRights = (typeof target.siteadmin == 'number') ? target.siteadmin : 0;
+        const ourRights = (typeof user.siteadmin == 'number') ? user.siteadmin : 0;
+        return ((targetRights & ~ourRights & SITERIGHT_PRIVILEGED) != 0);
+    }
+
+    // Tell the browser that an action on an account was refused because the account has site rights this user does not have.
+    function notifyPrivilegeRefused(title, target) {
+        try { ws.send(JSON.stringify({ action: 'msg', type: 'notify', id: Math.random(), tag: 'ServerNotify', title: title, value: "Permission denied, " + ((target && target.name) ? target.name : "this account") + " has server rights that you do not have." })); } catch (ex) { }
+    }
 
     // Protocol Numbers
     const PROTOCOL_TERMINAL             = 1;
@@ -255,15 +278,27 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
     };
 
     // Convert a mesh path array into a real path on the server side
-    function meshPathToRealPath(meshpath, user) {
+    // write is true when the path is going to be changed. User group files can be read by members, but only changed by user group managers.
+    function meshPathToRealPath(meshpath, user, write) {
         if (common.validateArray(meshpath, 1) == false) return null;
+        if (typeof meshpath[0] != 'string') return null;
         var splitid = meshpath[0].split('/');
+        if (splitid.length != 3) return null; // The id must have exactly 3 '/'-separated parts
+        if (common.validateObjectIdSegment(splitid[2]) == false) return null; // The last part is used as a folder name
         if (splitid[0] == 'user') {
             // Check user access
             if (meshpath[0] != user._id) return null; // Only allow own user folder
         } else if (splitid[0] == 'mesh') {
             // Check mesh access
             if ((parent.GetMeshRights(user, meshpath[0]) & MESHRIGHT_SERVERFILES) == 0) return null; // This user must have mesh rights to "server files"
+        } else if (splitid[0] == 'ugrp') {
+            // Check user group access
+            var ugrights = parent.getUserGroupFileRights(user, meshpath[0], domain);
+            if ((ugrights == 0) || (write && (ugrights < 2))) return null;
+        } else if (splitid[0] == 'shared') {
+            // Check shared files access
+            var shrights = parent.getSharedFileRights(user, meshpath[0], domain);
+            if ((shrights == 0) || (write && (shrights < 2))) return null;
         } else return null;
         var rootfolder = meshpath[0], rootfoldersplit = rootfolder.split('/'), domainx = 'domain';
         if (rootfoldersplit[1].length > 0) domainx = 'domain-' + rootfoldersplit[1];
@@ -305,8 +340,8 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 parent.GetNodeWithRights(domain, user, agent.dbNodeKey, function (node, rights, visible) {
                     var mesh = parent.meshes[agent.dbMeshKey];
                     if ((node != null) && (mesh != null) && ((rights & MESHRIGHT_REMOTECONTROL) || (rights & MESHRIGHT_REMOTEVIEWONLY))) { // 8 is remote control permission, 256 is desktop read only
-                        if ((requiredRights != null) && ((rights & requiredRights) == 0)) { if (func) { func(false); return; } } // Check Required Rights
-                        if ((requiredNonRights != null) && (rights != MESHRIGHT_ADMIN) && ((rights & requiredNonRights) != 0)) { if (func) { func(false); return; } } // Check Required None Rights
+                        if ((requiredRights != null) && ((rights & requiredRights) == 0)) { if (func) { func(false); } return; } // Check Required Rights
+                        if ((requiredNonRights != null) && (rights != MESHRIGHT_ADMIN) && ((rights & requiredNonRights) != 0)) { if (func) { func(false); } return; } // Check Required None Rights
 
                         command.sessionid = ws.sessionId;   // Set the session id, required for responses
                         command.rights = rights;            // Add user rights flags to the message
@@ -339,6 +374,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         if ((typeof domain.desktopprivacybarmaxwidth == 'number') && (domain.desktopprivacybarmaxwidth > 0)) { command.privacybarmaxwidth = domain.desktopprivacybarmaxwidth; } // Privacy bar maximum width
                         delete command.nodeid;              // Remove the nodeid since it's implied
                         try { agent.send(JSON.stringify(command)); } catch (ex) { }
+                        if (func) { func(true); }
                     } else { if (func) { func(false); } }
                 });
             } else {
@@ -347,8 +383,8 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if (routing != null) {
                     // Check if we have permission to send a message to that node
                     parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
-                        if ((requiredRights != null) && ((rights & requiredRights) == 0)) { if (func) { func(false); return; } } // Check Required Rights
-                        if ((requiredNonRights != null) && (rights != MESHRIGHT_ADMIN) && ((rights & requiredNonRights) != 0)) { if (func) { func(false); return; } } // Check Required None Rights
+                        if ((requiredRights != null) && ((rights & requiredRights) == 0)) { if (func) { func(false); } return; } // Check Required Rights
+                        if ((requiredNonRights != null) && (rights != MESHRIGHT_ADMIN) && ((rights & requiredNonRights) != 0)) { if (func) { func(false); } return; } // Check Required None Rights
 
                         var mesh = parent.meshes[routing.meshid];
                         if ((node != null) && (mesh != null) && ((rights & MESHRIGHT_REMOTECONTROL) || (rights & MESHRIGHT_REMOTEVIEWONLY))) { // 8 is remote control permission
@@ -379,12 +415,12 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             if (typeof domain.desktopprivacybartext == 'string') { command.privacybartext = domain.desktopprivacybartext; } // Privacy bar text
                             if ((typeof domain.desktopprivacybarmaxwidth == 'number') && (domain.desktopprivacybarmaxwidth > 0)) { command.privacybarmaxwidth = domain.desktopprivacybarmaxwidth; } // Privacy bar maximum width
                             parent.parent.multiServer.DispatchMessageSingleServer(command, routing.serverid);
+                            if (func) { func(true); }
                         } else { if (func) { func(false); } }
                     });
                 } else { if (func) { func(false); } return false; }
             }
         } else { if (func) { func(false); } return false; }
-        if (func) { func(true); }
         return true;
     }
 
@@ -456,7 +492,10 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                 // Normally, only allow this user to receive messages from it's own domain.
                 // If the user is a cross domain administrator, allow some select messages from different domains.
-                if ((event.domain == null) || (event.domain == domain.id) || ((obj.crossDomain === true) && (allowedCrossDomainMessages.indexOf(event.action) >= 0))) {
+                // A user group event that does not say which domain it belongs to is treated as an event of the user group's domain.
+                var eventDomain = event.domain;
+                if ((eventDomain == null) && (typeof event == 'object') && (typeof event.ugrpid == 'string') && event.ugrpid.startsWith('ugrp/')) { eventDomain = event.ugrpid.split('/')[1]; }
+                if ((eventDomain == null) || (eventDomain == domain.id) || ((obj.crossDomain === true) && (allowedCrossDomainMessages.indexOf(event.action) >= 0))) {
                     try {
                         if (event == 'close') { try { delete req.session; } catch (ex) { } obj.close(); return; }
                         else if (event == 'resubscribe') { user.subscriptions = parent.subscribe(user._id, ws); }
@@ -561,9 +600,14 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if ((agentstats.invalidMeshTypeCount + agentstats.invalidMeshType2Count) > 0) { errorCountersCount++; errorCounters.InvalidDeviceGroupType = (agentstats.invalidMeshTypeCount + agentstats.invalidMeshType2Count); }
                 //if (agentstats.duplicateAgentCount > 0) { errorCountersCount++; errorCounters.DuplicateAgent = agentstats.duplicateAgentCount; }
 
+                // Agents that are connected right now but held because of one of these errors
+                var agentsOnHold = {}, agentsOnHoldCount = 0;
+                for (var i in parent.agentsOnHold) { if (parent.agentsOnHold[i] > 0) { agentsOnHoldCount++; agentsOnHold[i] = parent.agentsOnHold[i]; } }
+
                 // Send out the stats
                 stats.values = { ServerState: serverStats }
                 if (errorCountersCount > 0) { stats.values.AgentErrorCounters = errorCounters; }
+                if (agentsOnHoldCount > 0) { stats.values.AgentsOnHold = agentsOnHold; }
                 try { ws.send(JSON.stringify(stats)); } catch (ex) { }
             }
 
@@ -613,6 +657,21 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if (matchingDomains.length > 0) { serverinfo.amtAcmFqdn = matchingDomains; }
             }
             if (typeof domain.devicemeshrouterlinks == 'object') { serverinfo.devicemeshrouterlinks = domain.devicemeshrouterlinks; }
+            if ((domain.leftbarlinks != null) && (typeof domain.leftbarlinks == 'object')) { // Custom links shown in the left bar, they open the site in a frame of the web page
+                var leftBarLinks = { links: [], shared: (parent.leftBarSharedLinks[domain.id] || []), userOrder: (parent.leftBarUserOrder[domain.id] === true), user: (domain.leftbarlinks.userlinks === true), admin: (user.siteadmin == SITERIGHT_ADMIN) };
+                if (Array.isArray(domain.leftbarlinks.links)) {
+                    for (var i in domain.leftbarlinks.links) {
+                        var l = domain.leftbarlinks.links[i];
+                        if ((l == null) || (typeof l != 'object') || (typeof l.name != 'string') || (typeof l.url != 'string')) continue;
+                        if ((/^https?:\/\//i.test(l.url) == false) && ((l.url[0] != '/') || (l.url[1] == '/'))) continue; // Only web sites and paths on this server
+                        var link = { name: l.name, url: l.url };
+                        if (typeof l.icon == 'string') { link.icon = l.icon; }
+                        if (l.newtab === true) { link.newTab = true; } // Always open this link in a new browser tab, for sites that do not work in a frame
+                        leftBarLinks.links.push(link);
+                    }
+                }
+                serverinfo.leftBarLinks = leftBarLinks;
+            }
             if ((typeof domain.altmessenging == 'object') && (typeof domain.altmessenging.name == 'string') && (typeof domain.altmessenging.url == 'string')) { serverinfo.altmessenging = [{ name: domain.altmessenging.name, url: domain.altmessenging.url, localurl: domain.altmessenging.localurl, type: domain.altmessenging.type }]; }
             if (Array.isArray(domain.altmessenging)) { serverinfo.altmessenging = []; for (var i in domain.altmessenging) { if ((typeof domain.altmessenging[i] == 'object') && (typeof domain.altmessenging[i].name == 'string') && (typeof domain.altmessenging[i].url == 'string')) { serverinfo.altmessenging.push({ name: domain.altmessenging[i].name, url: domain.altmessenging[i].url, type: domain.altmessenging[i].type }); } } }
             serverinfo.https = true;
@@ -661,6 +720,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if (typeof parent.webCertificateExpire[domain.id] == 'number') { serverinfo.certExpire = parent.webCertificateExpire[domain.id]; }
             }
             if (typeof domain.terminal == 'object') { // Settings used for remote terminal feature
+                if ((domain.terminal.shellpolicy === 'admin') || (domain.terminal.shellpolicy === 'user')) { serverinfo.shellPolicy = domain.terminal.shellpolicy; }
                 if ((typeof domain.terminal.linuxshell == 'string') && (domain.terminal.linuxshell != 'any')) { serverinfo.linuxshell = domain.terminal.linuxshell; }
             }
             if (Array.isArray(domain.preconfiguredremoteinput)) { serverinfo.preConfiguredRemoteInput = domain.preconfiguredremoteinput; }
@@ -678,6 +738,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
             }
             
             if (domain.maxdeviceview != null) { serverinfo.maxdeviceview = domain.maxdeviceview; } // Maximum number of devices a user can view at any given time
+            if ((typeof domain.sessionusersdisplay == 'string') && (domain.sessionusersdisplay.toLowerCase() == 'bubbles')) { serverinfo.sessionUsersDisplay = 'bubbles'; } // How users connected to a remote desktop session are shown: 'hover' (default) or 'bubbles'
 
             // Send server information
             try { ws.send(JSON.stringify({ action: 'serverinfo', serverinfo: serverinfo })); } catch (ex) { }
@@ -720,12 +781,21 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         });
     } catch (ex) { console.log(ex); }
 
+    // Commands still accepted while force2factor requires this account to set up a second factor: account security plus what the pages need to stay connected
+    const force2factorCommands = ['ping', 'pong', 'close', 'urlargs', 'userWebState', 'changelang', 'previousLogins', 'changepassword', 'changeemail', 'verifyemail', 'verifyPhone', 'confirmPhone', 'removePhone', 'verifyMessaging', 'confirmMessaging', 'removeMessaging', 'otpemail', 'otpduo', 'otpauth-request', 'otpauth-setup', 'otpauth-clear', 'otpauth-getpasswords', 'otp-hkey-get', 'otp-hkey-remove', 'otp-hkey-yubikey-add', 'otpdev-clear', 'otpdev-set', 'webauthn-startregister', 'webauthn-endregister'];
+
     // Process incoming web socket data from the browser
     function processWebSocketData(msg) {
         var command, i = 0, mesh = null, meshid = null, nodeid = null, meshlinks = null, change = 0;
         try { command = JSON.parse(msg.toString('utf8')); } catch (e) { return; }
         if (command == null) return;
         if (common.validateString(command.action, 3, 32) == false) return; // Action must be a string between 3 and 32 chars
+
+        // Until the account has a second factor under force2factor, only the account security commands get through
+        if ((force2factorCommands.indexOf(command.action) == -1) && parent.force2factorPending(domain, user, req)) {
+            if (command.responseid != null) { try { ws.send(JSON.stringify({ action: command.action, responseid: command.responseid, result: 'Two-factor authentication required' })); } catch (ex) { } }
+            return;
+        }
 
         var commandHandler = serverCommands[command.action];
         if (commandHandler != null) { 
@@ -877,7 +947,13 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                             // Add device sessions
                             const xagent = parent.wsagents[docs[i]._id];
-                            if ((xagent != null) && (xagent.sessions != null)) { docs[i].sessions = xagent.sessions; }
+                            if ((xagent != null) && (xagent.sessions != null)) {
+                                docs[i].sessions = xagent.sessions;
+                                // Display names of users in sessions: all session types from GetSessionNames, terminal and files names in the domain's sessionUsersNameFormat on top
+                                var sessionNames = parent.GetSessionNames(xagent.sessions), formattedNames = parent.meshDesktopMultiplexHandler.getSessionUserNames(domain, parent.users, xagent.sessions);
+                                if (formattedNames != null) { sessionNames = Object.assign(sessionNames || {}, formattedNames); }
+                                if (sessionNames != null) { docs[i].sessionNames = sessionNames; }
+                            }
 
                             // Add IP-KVM sessions
                             if (parent.parent.ipKvmManager != null) {
@@ -947,8 +1023,9 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if ((user.siteadmin & 8) != 0) {
                         // Perform a file operation (Create Folder, Delete Folder, Delete File...)
                         if (common.validateString(command.fileop, 3, 16) == false) return;
-                        var sendUpdate = true, path = meshPathToRealPath(command.path, user); // This will also check access rights
+                        var sendUpdate = true, path = meshPathToRealPath(command.path, user, (command.fileop != 'get')); // This will also check access rights, all operations but get change files
                         if (path == null) break;
+                        var fileTargets = parent.getFileChangeTargets(user, command.path[0]); // The user, and the users of a user group or device group whose files change
 
                         if ((command.fileop == 'createfolder') && (common.IsFilenameValid(command.newfolder) == true)) {
                             // Create a new folder
@@ -975,7 +1052,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             if (command.path.length == 1) {
                                 try {
                                     if (command.path[0].startsWith('mesh//')) {
-                                        path = meshPathToRealPath([command.path[0]], user);
+                                        path = meshPathToRealPath([command.path[0]], user, true);
                                         fs.readdir(path, function (err, dir) { if ((err == null) && (dir.length == 0)) { fs.rmdir(path, function (err) { }); } });
                                     }
                                 } catch (ex) { }
@@ -988,21 +1065,22 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         else if ((command.fileop == 'copy') || (command.fileop == 'move')) {
                             // Copy or move of one or many files
                             if (common.validateArray(command.names, 1) == false) return;
-                            var scpath = meshPathToRealPath(command.scpath, user); // This will also check access rights
+                            var scpath = meshPathToRealPath(command.scpath, user, (command.fileop == 'move')); // This will also check access rights, a move removes the source
                             if (scpath == null) break;
+                            if (command.fileop == 'move') { parent.getFileChangeTargets(user, command.scpath[0], fileTargets); } // A move also changes the files of the source
                             // TODO: Check quota if this is a copy
                             for (i in command.names) {
                                 if (common.IsFilenameValid(command.names[i]) === true) {
                                     var s = parent.path.join(scpath, command.names[i]), d = parent.path.join(path, command.names[i]);
                                     sendUpdate = false;
                                     try { fs.mkdirSync(path); } catch (ex) { } // try to create folder first incase folder is missing
-                                    copyFile(s, d, function (op) { if (op != null) { fs.unlink(op, function (err) { parent.parent.DispatchEvent([user._id], obj, 'updatefiles'); }); } else { parent.parent.DispatchEvent([user._id], obj, 'updatefiles'); } }, ((command.fileop == 'move') ? s : null));
+                                    copyFile(s, d, function (op) { if (op != null) { fs.unlink(op, function (err) { parent.parent.DispatchEvent(fileTargets, obj, 'updatefiles'); }); } else { parent.parent.DispatchEvent(fileTargets, obj, 'updatefiles'); } }, ((command.fileop == 'move') ? s : null));
                                 }
                             }
                         } else if (command.fileop == 'get') {
                             // Get a short file and send it back on the web socket
                             if (common.validateString(command.file, 1, 4096) == false) return;
-                            const scpath = meshPathToRealPath(command.path, user); // This will also check access rights
+                            const scpath = meshPathToRealPath(command.path, user, false); // This will also check access rights
                             if ((scpath == null) || (command.file !== parent.path.basename(command.file))) break;
                             const filePath = parent.path.join(scpath, command.file);
                             fs.stat(filePath, function (err, stat) {
@@ -1017,33 +1095,29 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             // Set a short file transfered on the web socket
                             if (common.validateString(command.file, 1, 4096) == false) return;
                             if (typeof command.data != 'string') return;
-                            const scpath = meshPathToRealPath(command.path, user); // This will also check access rights
+                            const scpath = meshPathToRealPath(command.path, user, true); // This will also check access rights
                             if ((scpath == null) || (command.file !== parent.path.basename(command.file))) break;
                             const filePath = parent.path.join(scpath, command.file);
                             var data = null;
                             try { data = Buffer.from(command.data, 'base64'); } catch (ex) { return; }
-                            fs.writeFile(filePath, data, function (err) { if (err == null) { parent.parent.DispatchEvent([user._id], obj, 'updatefiles'); } });
+                            fs.writeFile(filePath, data, function (err) { if (err == null) { parent.parent.DispatchEvent(fileTargets, obj, 'updatefiles'); } });
                         }
-                        if (sendUpdate == true) { parent.parent.DispatchEvent([user._id], obj, 'updatefiles'); } // Fire an event causing this user to update this files
+                        if (sendUpdate == true) { parent.parent.DispatchEvent(fileTargets, obj, 'updatefiles'); } // Fire an event causing this user, and members of a user group, to update their files
                     }
                     break;
                 }
             case 'software': {
-                if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'software', responseid: command.responseid, result: 'Denied' })); } catch (ex) { } }
-                
+                // The inventory needs the software right, an uninstall needs full administrator rights on the device, same as the web UI.
+                var swfunc = null;
+                if (command.responseid != null) { swfunc = function (r) { try { ws.send(JSON.stringify({ action: 'software', responseid: command.responseid, result: r ? 'OK' : 'Denied' })); } catch (ex) { } }; }
+                if (common.validateString(command.nodeid, 1, 1024) == false) { if (swfunc) { swfunc(false); } break; }
+                if (command.nodeid.indexOf('/') == -1) { command.nodeid = 'node/' + domain.id + '/' + command.nodeid; }
                 parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
-                    if (node == null) return;
-                    var mesh = parent.meshes[node.meshid];
-                    if ((node != null) && (mesh != null) && (rights === MESHRIGHT_ADMIN) || ((rights & MESHRIGHT_NOSOFTWARE) === 0)) {
-                        var agent = parent.wsagents[command.nodeid];
-                        if (agent != null) {
-                            routeCommandToNode(command, requiredRights, requiredNonRights, func, routingOptions);
-                        } else {
-                            if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'software', responseid: command.responseid, result: 'Agent offline' })); } catch (ex) { } }
-                        }
-                    } else {
-                        if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'software', responseid: command.responseid, result: 'Denied' })); } catch (ex) { } }
-                    }
+                    var allowed = false;
+                    if ((command.type == 'installedapps') || (command.type == 'installedstoreapps')) { allowed = ((rights == MESHRIGHT_ADMIN) || ((rights & MESHRIGHT_NOSOFTWARE) == 0)); }
+                    else if ((command.type == 'uninstallapp') || (command.type == 'uninstallstoreapp')) { allowed = (rights == MESHRIGHT_ADMIN); }
+                    if ((node == null) || (allowed == false)) { if (swfunc) { swfunc(false); } return; }
+                    routeCommandToNode(command, null, null, swfunc);
                 });
                 break;
             }
@@ -1065,6 +1139,20 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if ((command.type == 'getclip') && (domain.clipboardget == false)) { console.log('CG-EXIT'); break; }
                     if ((command.type == 'setclip') && (domain.clipboardset == false)) { console.log('CS-EXIT'); break; }
 
+                    // Rights needed on top of the remote control or view only rights that routeCommandToNode() checks
+                    switch (command.type) {
+                        case 'console': { requiredRights = MESHRIGHT_AGENTCONSOLE; break; }
+                        case 'messagebox':
+                        case 'alertbox': { requiredRights = MESHRIGHT_CHATNOTIFY; break; }
+                        case 'pskill':
+                        case 'serviceStart':
+                        case 'serviceStop':
+                        case 'serviceRestart':
+                        case 'setclip':
+                        case 'openUrl':
+                        case 'deskBackground': { requiredRights = MESHRIGHT_REMOTECONTROL; requiredNonRights = MESHRIGHT_REMOTEVIEWONLY; break; } // View only users can look, but not change anything
+                    }
+
                     // Before routing this command, let's do some security checking.
                     // If this is a tunnel request, we need to make sure the NodeID in the URL matches the NodeID in the command.
                     if (command.type == 'tunnel') {
@@ -1079,6 +1167,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         else if (url.searchParams.get('p') == '4') { requiredNonRights = MESHRIGHT_NOREGISTRY; }
                         else if ((url.searchParams.get('p') == '5') || (url.searchParams.get('p') == '10')) { requiredNonRights = MESHRIGHT_NOFILES; }
                         else if (url.searchParams.get('p') == '6') { requiredNonRights = MESHRIGHT_NOSOFTWARE; }
+                        else if (isNaN(parseInt(url.searchParams.get('p')))) { requiredNonRights = (MESHRIGHT_NOTERMINAL | MESHRIGHT_NODESKTOP | MESHRIGHT_NOREGISTRY | MESHRIGHT_NOFILES | MESHRIGHT_NOSOFTWARE); } // No protocol in the URL, only route if the user has none of these limitations
 
                         // If we are using the desktop multiplexor, remove the VIEWONLY limitation. The multiplexor will take care of enforcing that limitation when needed.
                         if (((parent.parent.config.settings.desktopmultiplex === true) || (domain.desktopmultiplex === true)) && (url.searchParams.get('p') == '2')) { routingOptions = { removeViewOnlyLimitation: true }; }
@@ -1092,6 +1181,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                         // Add user consent messages
                         command.soptions = {};
+                        if (domain.terminal && ((domain.terminal.shellpolicy === 'admin') || (domain.terminal.shellpolicy === 'user'))) { command.soptions.terminalShellPolicy = domain.terminal.shellpolicy; }
                         if (typeof domain.consentmessages == 'object') {
                             if (typeof domain.consentmessages.title == 'string') { command.soptions.consentTitle = domain.consentmessages.title; }
                             if (typeof domain.consentmessages.desktop == 'string') { command.soptions.consentMsgDesktop = domain.consentmessages.desktop; }
@@ -1304,7 +1394,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
             case 'deleteuser':
                 {
                     // Delete a user account
-                    var err = null, delusersplit, deluserid, deluser, deluserdomain;
+                    var err = null, delusersplit, deluserid, deluser, deluserdomain, privilegeRefused = false;
                     try {
                         if ((user.siteadmin & 2) == 0) { err = 'Permission denied'; }
                         else if (common.validateString(command.userid, 1, 2048) == false) { err = 'Invalid userid'; }
@@ -1316,6 +1406,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             if (deluser == null) { err = 'User does not exists'; }
                             else if ((obj.crossDomain !== true) && ((delusersplit.length != 3) || (delusersplit[1] != domain.id))) { err = 'Invalid domain'; } // Invalid domain, operation only valid for current domain
                             else if ((deluser.siteadmin === SITERIGHT_ADMIN) && (user.siteadmin != SITERIGHT_ADMIN)) { err = 'Permission denied'; } // Need full admin to remote another administrator
+                            else if (targetHasPrivilegesWeLack(deluser)) { err = 'Permission denied'; privilegeRefused = true; } // Can't act on a target that holds server-level site rights we don't have
                             else if ((obj.crossDomain !== true) && (user.groups != null) && (user.groups.length > 0) && ((deluser.groups == null) || (findOne(deluser.groups, user.groups) == false))) { err = 'Invalid user group'; } // Can only perform this operation on other users of our group.
                         }
                     } catch (ex) { err = 'Validation exception: ' + ex; }
@@ -1328,6 +1419,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     // Handle any errors
                     if (err != null) {
                         if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'deleteuser', responseid: command.responseid, result: err })); } catch (ex) { } }
+                        else if (privilegeRefused) { notifyPrivilegeRefused("Delete User", deluser); }
                         break;
                     }
 
@@ -1382,7 +1474,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                                     // Notify user group change
                                     change = 'Removed user ' + deluser.name + ' from user group ' + ugroup.name;
-                                    var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msgid: 62, msgArgs: [deluser.name, ugroup.name], msg: 'Removed user ' + deluser.name + ' from user group ' + ugroup.name, addUserDomain: deluserdomain.id };
+                                    var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msgid: 62, msgArgs: [deluser.name, ugroup.name], msg: 'Removed user ' + deluser.name + ' from user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                                     if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                                         event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                                     }
@@ -1479,7 +1571,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if ((typeof command.id == 'string') && (command.userid == null)) { command.userid = command.id; }
 
                     // Edit a user account
-                    var err = null, editusersplit, edituserid, edituser, edituserdomain;
+                    var err = null, editusersplit, edituserid, edituser, edituserdomain, privilegeRefused = false;
                     try {
                         if ((user.siteadmin & 2) == 0) { err = 'Permission denied'; }
                         else if (common.validateString(command.userid, 1, 2048) == false) { err = 'Invalid userid'; }
@@ -1491,6 +1583,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             if (edituser == null) { err = 'User does not exists'; }
                             else if ((obj.crossDomain !== true) && ((editusersplit.length != 3) || (editusersplit[1] != domain.id))) { err = 'Invalid domain'; } // Invalid domain, operation only valid for current domain
                             else if ((edituser.siteadmin === SITERIGHT_ADMIN) && (user.siteadmin != SITERIGHT_ADMIN)) { err = 'Permission denied'; } // Need full admin to remote another administrator
+                            else if (targetHasPrivilegesWeLack(edituser)) { err = 'Permission denied'; privilegeRefused = true; } // Can't act on a target that holds server-level site rights we don't have
                             else if ((obj.crossDomain !== true) && (user.groups != null) && (user.groups.length > 0) && ((edituser.groups == null) || (findOne(edituser.groups, user.groups) == false))) { err = 'Invalid user group'; } // Can only perform this operation on other users of our group.
                         }
                     } catch (ex) { err = 'Validation exception: ' + ex; }
@@ -1499,7 +1592,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if (err != null) {
                         if (command.responseid != null) {
                             try { ws.send(JSON.stringify({ action: 'edituser', responseid: command.responseid, result: err })); } catch (ex) { }
-                        }
+                        } else if (privilegeRefused) { notifyPrivilegeRefused("Edit User", edituser); }
                         break;
                     }
 
@@ -1509,6 +1602,9 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if (chguser) {
                         // If the target user is admin and we are not admin, no changes can be made.
                         if ((chguser.siteadmin === SITERIGHT_ADMIN) && (user.siteadmin != SITERIGHT_ADMIN)) return;
+
+                        // If we are not full administrator, we can't change a user that holds server-level site rights we don't have.
+                        if (targetHasPrivilegesWeLack(chguser)) return;
 
                         // Can only perform this operation on other users of our group.
                         if (user.siteadmin != SITERIGHT_ADMIN) {
@@ -1746,7 +1842,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         if (db.changeStream == false) { parent.userGroups[ugrpid] = ugrp; }
 
                         // Event the user group creation
-                        var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugrpid, name: ugrp.name, desc: ugrp.desc, action: 'createusergroup', links: ugrp.links, msgid: 69, msgArgv: [ugrp.name], msg: 'User group created: ' + ugrp.name, ugrpdomain: domain.id };
+                        var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugrpid, name: ugrp.name, desc: ugrp.desc, action: 'createusergroup', links: ugrp.links, msgid: 69, msgArgv: [ugrp.name], msg: 'User group created: ' + ugrp.name, domain: ugrpdomain.id };
                         if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                             event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                         }
@@ -1814,7 +1910,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                                         // Notify user change
                                         var targets = ['*', 'server-users', user._id, xuser._id];
-                                        var event = { etype: 'user', userid: user._id, username: user.name, account: parent.CloneSafeUser(xuser), action: 'accountchange', msgid: 67, msgArgs: [xuser.name], msg: 'User group membership changed: ' + xuser.name, delGroupDomain: domain.id };
+                                        var event = { etype: 'user', userid: user._id, username: user.name, account: parent.CloneSafeUser(xuser), action: 'accountchange', msgid: 67, msgArgs: [xuser.name], msg: 'User group membership changed: ' + xuser.name, domain: delGroupDomain.id };
                                         if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                                             event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                                         }
@@ -1842,6 +1938,12 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         // Remove the user group from the database
                         db.Remove(group._id);
                         if (db.changeStream == false) { delete parent.userGroups[group._id]; }
+
+                        // Remove the files of the user group
+                        try {
+                            var ugrppath = parent.getServerRootFilePath(group);
+                            if (ugrppath != null) { parent.deleteFolderRec(ugrppath); }
+                        } catch (ex) { }
 
                         // Event the user group being removed
                         var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: group._id, action: 'deleteusergroup', msg: change, domain: delGroupDomain.id };
@@ -2092,8 +2194,15 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                     var chguser = parent.users[command.userid];
                     if (chguser) {
+                        if ((obj.crossDomain !== true) && (chguser.domain != domain.id)) break; // Operation only valid for current domain
                         // If we are not full administrator, we can't change anything on a different full administrator
                         if ((user.siteadmin != SITERIGHT_ADMIN) & (chguser.siteadmin === SITERIGHT_ADMIN)) break;
+                        // If we are not full administrator, we can't change a user that holds server-level site rights we don't have.
+                        if (targetHasPrivilegesWeLack(chguser)) {
+                            if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'changeuserpass', responseid: command.responseid, result: 'Permission denied' })); } catch (ex) { } }
+                            else { notifyPrivilegeRefused("Change Password", chguser); }
+                            break;
+                        }
 
                         // Can only perform this operation on other users of our group.
                         if ((user.groups != null) && (user.groups.length > 0) && ((chguser.groups == null) || (findOne(chguser.groups, user.groups) == false))) break;
@@ -2149,6 +2258,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     // Can only perform this operation on other users of our group.
                     var chguser = parent.users[command.userid];
                     if (chguser == null) break; // This user does not exists
+                    if ((obj.crossDomain !== true) && (chguser.domain != domain.id)) break; // Operation only valid for current domain
                     if ((user.groups != null) && (user.groups.length > 0) && ((chguser.groups == null) || (findOne(chguser.groups, user.groups) == false))) break;
 
                     // Create the notification message
@@ -2187,6 +2297,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         // Can only perform this operation on other users of our group.
                         var chguser = parent.users[command.userid];
                         if (chguser == null) break; // This user does not exists
+                        if ((obj.crossDomain !== true) && (chguser.domain != domain.id)) break; // Operation only valid for current domain
                         if ((user.groups != null) && (user.groups.length > 0) && ((chguser.groups == null) || (findOne(chguser.groups, user.groups) == false))) break;
 
                         // Create the notification message
@@ -2386,7 +2497,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if (err != null) { if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'deletemesh', responseid: command.responseid, result: err })); } catch (ex) { } } return; }
 
                     // Fire the removal event first, because after this, the event will not route
-                    var event = { etype: 'mesh', userid: user._id, username: user.name, mtype: mesh.mtype, meshid: command.meshid, name: command.meshname, action: 'deletemesh', msgid: 77, msgArgs: [command.meshname], msg: 'Device group deleted: ' + command.meshname, domain: domain.id };
+                    var event = { etype: 'mesh', userid: user._id, username: user.name, mtype: mesh.mtype, meshid: command.meshid, name: mesh.name, action: 'deletemesh', msgid: 77, msgArgs: [mesh.name], msg: 'Device group deleted: ' + mesh.name, domain: domain.id };
                     if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                         event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                     }
@@ -2656,8 +2767,9 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         // Remove mesh from user
                         if (deluser.links != null && deluser.links[command.meshid] != null) {
                             var delmeshrights = deluser.links[command.meshid].rights;
-                            if ((delmeshrights == MESHRIGHT_ADMIN) && (parent.GetMeshRights(user, mesh) != MESHRIGHT_ADMIN)) return; // A non-admin can't kick out an admin
+                            if ((parent.GetMeshRights(user, mesh) != MESHRIGHT_ADMIN) && ((delmeshrights == MESHRIGHT_ADMIN) || ((delmeshrights & MESHRIGHT_RESTRICTIONS) != 0))) return;
                             delete deluser.links[command.meshid];
+                            parent.InvalidateNodeCache(deluser, mesh);
                             if (deluserid.startsWith('user/')) { db.SetUser(deluser); }
                             else if (deluserid.startsWith('ugrp/')) { db.Set(deluser); }
                             parent.parent.DispatchEvent([deluser._id], obj, 'resubscribe');
@@ -2941,6 +3053,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             if (changeDeviceShareMeshIdNodeCount == 0) { changeDeviceShareMeshId(changeDeviceShareMeshIdNodeList, command.meshid); }
                             const oldMeshId = node.meshid;
                             node.meshid = command.meshid;
+                            delete node.parent; // Device nesting only works within a device group, so drop the parent device link
                             db.Set(parent.cleanDevice(node));
 
                             // If the device is connected on this server, switch it now.
@@ -3043,6 +3156,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             db.Remove('nt' + node._id);                          // Remove notes
                             db.Remove('lc' + node._id);                          // Remove last connect time
                             db.Remove('si' + node._id);                          // Remove system information
+                            db.Remove('at' + node._id);                          // Remove auto tag collector values
                             db.Remove('al' + node._id);                          // Remove error log last time
                             if (db.RemoveSMBIOS) { db.RemoveSMBIOS(node._id); }  // Remove SMBios data
                             db.RemoveAllNodeEvents(node.domain, node._id);       // Remove all events for this node
@@ -3074,7 +3188,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                                             // Notify user change
                                             var targets = ['*', 'server-users', cusergroup._id];
-                                            var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: cusergroup._id, name: cusergroup.name, desc: cusergroup.desc, action: 'usergroupchange', links: cusergroup.links, msgid: 163, msgArgs: [node.name, cusergroup.name], msg: 'Removed device ' + node.name + ' from user group ' + cusergroup.name };
+                                            var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: cusergroup._id, name: cusergroup.name, desc: cusergroup.desc, action: 'usergroupchange', links: cusergroup.links, msgid: 163, msgArgs: [node.name, cusergroup.name], msg: 'Removed device ' + node.name + ' from user group ' + cusergroup.name, domain: cusergroup._id.split('/')[1] };
                                             if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                                                 event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                                             }
@@ -3114,9 +3228,6 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     // - We should try to only have one agent per subnet (using Gateway MAC) send a wake-on-lan.
                     if (common.validateArray(command.nodeids, 1) == false) break; // Check nodeid's
 
-                    // Event wakeup, this will cause Intel AMT wake operations on this and other servers.
-                    parent.parent.DispatchEvent('*', obj, { action: 'wakedevices', userid: user._id, username: user.name, nodeids: command.nodeids, domain: domain.id, nolog: 1 });
-
                     // Perform wake-on-lan
                     for (i in command.nodeids) {
                         var nodeid = command.nodeids[i];
@@ -3138,6 +3249,10 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             if ((node == null) || (visible == false) || (rights & MESHRIGHT_WAKEDEVICE) == 0) {
                                 if (command.nodeids.length == 1) { try { ws.send(JSON.stringify({ action: 'wakedevices', responseid: command.responseid, result: 'Invalid nodeid' })); } catch (ex) { } }
                                 return;
+                            }
+
+                            if ((rights == MESHRIGHT_ADMIN) || ((rights & MESHRIGHT_NOAMT) == 0)) {
+                                parent.parent.DispatchEvent('*', obj, { action: 'wakedevices', userid: user._id, username: user.name, nodeids: [node._id], domain: domain.id, nolog: 1 });
                             }
 
                             // If this device is connected on MQTT, send a wake action.
@@ -3240,6 +3355,14 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         if (command.responseid != null) { command.result = 'OK'; }
                         try { ws.send(JSON.stringify(command)); } catch (ex) { }
                     });
+                    break;
+                }
+            case 'meshdeploy':
+                {
+                    // Mass deployment of files and commands to many devices. Rights are checked for each device by the engine.
+                    if (typeof command.op != 'string') break;
+                    if (parent.meshDeploy == null) break;
+                    parent.meshDeploy.handleUserCommand(user, domain, req, ws, command);
                     break;
                 }
             case 'runcommands':
@@ -3431,7 +3554,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
             case 'poweraction':
                 {
                     if (common.validateArray(command.nodeids, 1) == false) break; // Check nodeid's
-                    if (common.validateInt(command.actiontype, 2, 401) == false) break; // Check actiontype
+                    if ((Number.isInteger(command.actiontype) == false) || (common.validateInt(command.actiontype, 2, 401) == false)) break;
                     for (i in command.nodeids) {
                         var nodeid = command.nodeids[i];
 
@@ -3442,6 +3565,8 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                         // Get the node and the rights for this node
                         parent.GetNodeWithRights(domain, user, nodeid, function (node, rights, visible) {
+                            if ((node == null) || (visible == false)) return;
+                            if ((command.actiontype >= 300) && (command.actiontype < 400) && (rights != MESHRIGHT_ADMIN) && ((rights & MESHRIGHT_NOAMT) != 0)) return;
                             if ((command.actiontype >= 400) && ((rights & MESHRIGHT_REMOTECONTROL) != 0)) {
                                 // Flash and vibrate
                                 if ((command.actiontype == 400) && common.validateInt(command.time, 1, 30000)) { routeCommandToNode({ action: 'msg', type: 'console', nodeid: node._id, value: 'flash ' + command.time }, MESHRIGHT_ADMIN, 0); }
@@ -3467,11 +3592,11 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                                 }
 
                                 if ((command.actiontype >= 300) && (command.actiontype < 400)) {
-                                    if ((command.actiontype != 302) && (command.actiontype != 308) && (command.actiontype < 310) && (command.actiontype > 316)) return; // Invalid action type.
+                                    if ((command.actiontype != 302) && (command.actiontype != 308) && ((command.actiontype < 310) || (command.actiontype > 316))) return; // Invalid action type.
                                     // Intel AMT power command, actiontype: 2 = Power on, 8 = Power down, 10 = reset, 11 = Power on to BIOS, 12 = Reset to BIOS, 13 = Power on to BIOS with SOL, 14 = Reset to BIOS with SOL, 15 = Power on to PXE, 16 = Reset to PXE
                                     parent.parent.DispatchEvent('*', obj, { action: 'amtpoweraction', userid: user._id, username: user.name, nodeids: [node._id], domain: domain.id, nolog: 1, actiontype: command.actiontype - 300 });
                                 } else {
-                                    if ((command.actiontype < 2) && (command.actiontype > 4)) return; // Invalid action type.
+                                    if ((command.actiontype < 2) || (command.actiontype > 4)) return; // Invalid action type.
                                     // Mesh Agent power command, get this device and send the power command
                                     const agent = parent.wsagents[node._id];
                                     if (agent != null) {
@@ -3536,6 +3661,84 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                     // Send response if required
                     if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'toast', responseid: command.responseid, result: 'ok' })); } catch (ex) { } }
+                    break;
+                }
+            case 'autotagconfig':
+                {
+                    // Auto tag settings on a device (nodeid) or a device group (meshid): get them, test them, or save them.
+                    // { action: 'autotagconfig', nodeid|meshid, config: {...}|null, op: 'get'|'test'|'set' }
+                    const autoTags = require('./autotags.js');
+                    const reply = function (x) { x.action = 'autotagconfig'; x.op = command.op; x.nodeid = command.nodeid; x.meshid = command.meshid; x.tag = command.tag; x.responseid = command.responseid; try { ws.send(JSON.stringify(x)); } catch (ex) { } };
+                    if (['get', 'test', 'set'].indexOf(command.op) == -1) { reply({ result: 'Invalid operation' }); break; }
+                    const domainAutoTags = (domain.autotags != null) && (typeof domain.autotags == 'object') ? domain.autotags : null;
+                    const uiCollectorsOff = (domainAutoTags != null) && (domainAutoTags.uicollectors === false);
+
+                    // Check settings and the rights they need. Returns an error list.
+                    const checkConfig = function (rights, editRight) {
+                        if ((rights & editRight) == 0) return ['Access denied.'];
+                        if (command.config == null) return [];
+                        if (common.validateObjectForMongo(command.config, 2048) == false) return ['Settings contain names or values that can not be stored.'];
+                        const v = autoTags.validateUiConfig(command.config);
+                        if (v.hasCollectors && uiCollectorsOff) { v.errors.push('Collectors can only be set in config.json on this server.'); }
+                        else if (v.hasCollectors && !autoTags.collectorRightsOk(rights, v.collectorTypes)) { v.errors.push('Collectors read files and settings on the device, so they need file access rights' + ((v.collectorTypes.indexOf('registry') >= 0) ? ' and registry access rights' : '') + ' here.'); }
+                        return v.errors;
+                    };
+                    const isEmptyConfig = function (c) { return (c == null) || (Array.isArray(c) && (c.length == 0)) || ((typeof c == 'object') && (Object.keys(c).length == 0)); };
+
+                    if (command.nodeid != null) {
+                        if (common.validateString(command.nodeid, 1, 1024) == false) { reply({ result: 'Invalid nodeid' }); break; }
+                        if (command.nodeid.indexOf('/') == -1) { command.nodeid = 'node/' + domain.id + '/' + command.nodeid; }
+                        if (command.nodeid.split('/')[1] != domain.id) { reply({ result: 'Invalid nodeid' }); break; }
+                        parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
+                            if ((node == null) || (visible == false)) { reply({ result: 'Invalid nodeid' }); return; }
+                            const mesh = parent.meshes[node.meshid];
+                            if (command.op == 'get') { reply({ result: 'ok', config: node.autotagcfg || null, templates: node.tagtemplates || [], group: (mesh && mesh.autotagcfg) || null }); return; }
+                            const errors = checkConfig(rights, MESHRIGHT_MANAGECOMPUTERS);
+                            if (errors.length > 0) { reply({ result: 'error', errors: errors }); return; }
+                            const config = isEmptyConfig(command.config) ? null : command.config;
+                            const candidate = Object.assign({}, node);
+                            if (config == null) { delete candidate.autotagcfg; } else { candidate.autotagcfg = config; }
+                            if (command.op == 'test') {
+                                // Dry run: the tags this device would have with these settings
+                                applyAutoTagsToNode(candidate, mesh, function (info) {
+                                    reply({
+                                        result: 'ok', tags: candidate.tags || [], generated: candidate.autotags || [], colors: candidate.tagcolors || [], desktop: candidate.desktoptags || null,
+                                        explain: autoTags.explainRules(info.rules, candidate, info.si, mesh, info.collected, info.errors), // Why each rule made its tags, or none
+                                        collected: info.collected || null, collectorErrors: info.errors || null, hasCollectors: (info.rules != null) && info.rules.hasCollectors, agentConnected: (parent.wsagents[node._id] != null), agentCore: describeAgentCore(node._id)
+                                    });
+                                }, true);
+                                return;
+                            }
+                            if (config == null) { delete node.autotagcfg; } else { node.autotagcfg = config; }
+                            applyAutoTagsToNode(node, mesh, function () {
+                                db.Set(parent.cleanDevice(node));
+                                var event = { etype: 'node', userid: user._id, username: user.name, action: 'changenode', nodeid: node._id, domain: domain.id, node: parent.CloneSafeNode(node), msg: 'Changed auto tags of device ' + node.name + ' from group ' + (mesh ? mesh.name : '') };
+                                if (db.changeStream) { event.noact = 1; }
+                                parent.parent.DispatchEvent(parent.CreateNodeDispatchTargets(node.meshid, node._id, [user._id]), obj, event);
+                                reply({ result: 'ok', tags: node.tags || [] });
+                            });
+                        });
+                    } else if (command.meshid != null) {
+                        if (common.validateString(command.meshid, 1, 1024) == false) { reply({ result: 'Invalid meshid' }); break; }
+                        if (command.meshid.indexOf('/') == -1) { command.meshid = 'mesh/' + domain.id + '/' + command.meshid; }
+                        const mesh = parent.meshes[command.meshid];
+                        if ((mesh == null) || (mesh.domain != domain.id) || (mesh.deleted != null)) { reply({ result: 'Invalid meshid' }); break; }
+                        const rights = parent.GetMeshRights(user, mesh);
+                        if (rights == 0) { reply({ result: 'Invalid meshid' }); break; }
+                        if (command.op == 'get') { reply({ result: 'ok', config: mesh.autotagcfg || null }); break; }
+                        const errors = checkConfig(rights, MESHRIGHT_EDITMESH);
+                        if (errors.length > 0) { reply({ result: 'error', errors: errors }); break; }
+                        const config = isEmptyConfig(command.config) ? null : command.config;
+                        if (command.op == 'test') { reply({ result: 'ok' }); break; } // Settings are valid; each device's tags show once saved
+                        if (config == null) { delete mesh.autotagcfg; } else { mesh.autotagcfg = config; }
+                        db.Set(mesh);
+                        var event = { etype: 'mesh', userid: user._id, username: user.name, meshid: mesh._id, name: mesh.name, mtype: mesh.mtype, desc: mesh.desc, flags: mesh.flags, consent: mesh.consent, action: 'meshchange', links: mesh.links, msg: 'Changed auto tags of group ' + mesh.name, domain: domain.id, invite: mesh.invite, expireDevs: mesh.expireDevs, relayid: mesh.relayid, autotagcfg: (config || null) };
+                        if (db.changeStream) { event.noact = 1; }
+                        parent.parent.DispatchEvent(parent.CreateMeshDispatchTargets(mesh, [user._id]), obj, event);
+                        // Connected agents in the group pick up the new settings now, others when they connect
+                        for (var agentid in parent.wsagents) { const agent = parent.wsagents[agentid]; if ((agent.dbMeshKey == mesh._id) && (typeof agent.autoTagConfigChanged == 'function')) { agent.autoTagConfigChanged(null); } }
+                        reply({ result: 'ok' });
+                    } else { reply({ result: 'Missing nodeid or meshid' }); }
                     break;
                 }
             case 'changedevice':
@@ -3665,13 +3868,31 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             // Only allow the user to set Intel AMT TLS state if AMT Manager is not active. AMT manager will auto-detect TLS state.
                             if ((parent.parent.amtManager != null) && (command.intelamt.tls != null) && (command.intelamt.tls != node.intelamt.tls)) { change = 1; node.intelamt.tls = command.intelamt.tls; changes.push('Intel AMT TLS'); }
                         }
-                        if (command.tags) { // Node grouping tag, this is a array of strings that can't be empty and can't contain a comma
-                            var ok = true, group2 = [];
+                        var autoTagsChanged = false;
+                        if ((command.tags != null) && ((command.tags !== '') || node.tags || node.tagtemplates)) { // Node grouping tag, this is a array of strings that can't be empty and can't contain a comma
+                            // A tag with a {placeholder}, such as "LAN:{defaultRouteIp}", is an auto tag template, kept in node.tagtemplates.
+                            // Tags made by auto tags are not the user's to set, so they are kept whether or not the editor sent them back.
+                            const autoTags = require('./autotags.js');
+                            var group2 = [], templates = [];
                             if (common.validateString(command.tags, 0, 4096) == true) { command.tags = command.tags.split(','); }
-                            for (var i in command.tags) { var tname = command.tags[i].trim(); if ((tname.length > 0) && (tname.length < 64) && (group2.indexOf(tname) == -1)) { group2.push(tname); } }
+                            for (var i in command.tags) {
+                                var tname = command.tags[i].trim();
+                                if (tname.length == 0) continue;
+                                if (autoTags.isTemplate(tname)) { if (templates.indexOf(tname) == -1) { templates.push(tname); } }
+                                else if ((tname.length < 64) && (group2.indexOf(tname) == -1)) { group2.push(tname); }
+                            }
+                            const templateErrors = autoTags.validateTemplates(templates);
+                            if (templateErrors.length > 0) {
+                                try { ws.send(JSON.stringify({ action: 'msg', type: 'notify', id: Math.random(), title: "Tag templates", value: templateErrors.join(' ') })); } catch (ex) { }
+                                if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'changedevice', responseid: command.responseid, result: templateErrors.join(' ') })); } catch (ex) { } }
+                                return;
+                            }
+                            const generated = Array.isArray(node.autotags) ? node.autotags : [];
+                            for (var j in (node.tags || [])) { if ((generated.indexOf(node.tags[j]) >= 0) && (group2.indexOf(node.tags[j]) == -1)) { group2.push(node.tags[j]); } }
                             group2.sort();
-                            if (node.tags != group2) { node.tags = group2; change = 1; }
-                        } else if ((command.tags === '') && node.tags) { delete node.tags; change = 1; }
+                            if (JSON.stringify(node.tags || []) != JSON.stringify(group2)) { if (group2.length > 0) { node.tags = group2; } else { delete node.tags; } change = 1; autoTagsChanged = true; }
+                            if (JSON.stringify(node.tagtemplates || []) != JSON.stringify(templates)) { if (templates.length > 0) { node.tagtemplates = templates; } else { delete node.tagtemplates; } change = 1; autoTagsChanged = true; changes.push('tag templates'); }
+                        }
 
                         if (command.filecommander !== undefined) { // Locations the File Commander offers for this device, null removes them
                             var fc = cleanFileCommanderSettings(command.filecommander);
@@ -3681,15 +3902,20 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             }
                         }
 
+                        const saveDevice = function () {
                         if (change == 1) {
                             // Save the node
                             db.Set(parent.cleanDevice(node));
+                            if (parent.wsagents[node._id] != null) { parent.wsagents[node._id].name = node.name; } // Name used in the agent's disconnect notification
 
                             // Event the node change. Only do this if the database will not do it.
                             event.msg = 'Changed device ' + node.name + ' from group ' + mesh.name + ': ' + changes.join(', ');
                             event.node = parent.CloneSafeNode(node);
                             event.msgid = 140;
                             event.msgArgs = [ node.name, mesh.name, changes.join(', ') ];
+                            if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
+                                event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
+                            }
                             if (amtchange == 1) { event.amtchange = 1; } // This will give a hint to the AMT Manager to reconnect using new AMT credentials
                             if (command.rdpport == 3389) { event.node.rdpport = 3389; }
                             if (command.rfbport == 5900) { event.node.rfbport = 5900; }
@@ -3699,6 +3925,81 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                         // Send response if required
                         if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'changedevice', responseid: command.responseid, result: 'ok' })); } catch (ex) { } }
+                        };
+
+                        // Tags or templates changed: work out the generated tags, tag colors and toolbar tags before the one save
+                        if (autoTagsChanged) { applyAutoTagsToNode(node, mesh, function () { saveDevice(); }); } else { saveDevice(); }
+                    });
+                    break;
+                }
+            case 'setparentdevice':
+                {
+                    // Device nesting: set or clear the parent device of one or more devices.
+                    // This is only organizational, the parent device is used to nest devices in the device list and does not change any rights.
+                    // command.nodeids is the list of devices to change, command.parentid is the parent device or null/empty to remove the parent.
+                    var err = null;
+                    if ((domain.devicenesting === false) || (domain.devicenesting === 'off')) { err = "Device nesting is disabled"; }
+                    else if ((common.validateStrArray(command.nodeids, 1, 1024) == false) || (command.nodeids.length == 0)) { err = "Invalid nodeids"; }
+                    else if ((command.parentid != null) && (command.parentid !== '') && (common.validateString(command.parentid, 1, 1024) == false)) { err = "Invalid parentid"; }
+                    if (err == null) {
+                        if (command.nodeids.length > 10000) { err = "Too many devices"; }
+                        for (var i in command.nodeids) {
+                            if (command.nodeids[i].indexOf('/') == -1) { command.nodeids[i] = 'node/' + domain.id + '/' + command.nodeids[i]; }
+                            if ((command.nodeids[i].split('/').length != 3) || (command.nodeids[i].split('/')[1] != domain.id)) { err = "Invalid nodeid"; }
+                        }
+                        if ((typeof command.parentid == 'string') && (command.parentid != '')) {
+                            if (command.parentid.indexOf('/') == -1) { command.parentid = 'node/' + domain.id + '/' + command.parentid; }
+                            if ((command.parentid.split('/').length != 3) || (command.parentid.split('/')[1] != domain.id)) { err = "Invalid parentid"; }
+                            else if (command.nodeids.indexOf(command.parentid) >= 0) { err = "A device can't be its own parent"; }
+                        } else { command.parentid = null; }
+                    }
+
+                    const setParentDeviceResponse = function (result) { if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'setparentdevice', responseid: command.responseid, result: result })); } catch (ex) { } } }
+                    if (err != null) { setParentDeviceResponse(err); break; }
+
+                    // Change the parent of a list of devices. If parentNode is null, the parent is removed. meshNodes are all of the devices in the parent's device group.
+                    const setParentDeviceEx = function (parentNode, meshNodes) {
+                        var hasChildren = {}, changed = 0, pending = command.nodeids.length;
+                        if (meshNodes != null) { for (var i in meshNodes) { if (typeof meshNodes[i].parent == 'string') { hasChildren[meshNodes[i].parent] = true; } } }
+                        const done = function () { if (--pending == 0) { setParentDeviceResponse((changed > 0) ? 'ok' : 'No devices changed'); } }
+                        for (var i in command.nodeids) {
+                            parent.GetNodeWithRights(domain, user, command.nodeids[i], function (node, rights, visible) {
+                                if ((node == null) || ((rights & MESHRIGHT_MANAGECOMPUTERS) == 0)) { done(); return; }
+                                if (parentNode != null) {
+                                    if (node.meshid != parentNode.meshid) { done(); return; } // Parent and child must be in the same device group
+                                    if (hasChildren[node._id]) { done(); return; } // Only one level of nesting, a device with children can't become a child
+                                    if (node.parent == parentNode._id) { done(); return; } // No change
+                                    node.parent = parentNode._id;
+                                } else {
+                                    if (node.parent == null) { done(); return; } // No change
+                                    delete node.parent;
+                                }
+                                changed++;
+                                db.Set(parent.cleanDevice(node));
+
+                                // Event the node change
+                                var mesh = parent.meshes[node.meshid];
+                                var event = { etype: 'node', userid: user._id, username: user.name, action: 'changenode', nodeid: node._id, domain: domain.id };
+                                event.msg = 'Changed device ' + node.name + ' from group ' + (mesh ? mesh.name : '') + ': ' + ((parentNode != null) ? ('parent device set to ' + parentNode.name) : 'parent device removed');
+                                event.node = parent.CloneSafeNode(node);
+                                if ((user._id === req.session.userid) && (req.session.tokenUser != null) && (req.session.tokenName != null)) { event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser; }
+                                if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the node. Another event will come.
+                                parent.parent.DispatchEvent(parent.CreateNodeDispatchTargets(node.meshid, node._id, [user._id]), obj, event);
+                                done();
+                            });
+                        }
+                    }
+
+                    if (command.parentid == null) { setParentDeviceEx(null, null); break; }
+
+                    // Check the parent device: it must be visible to this user and must not itself have a parent
+                    parent.GetNodeWithRights(domain, user, command.parentid, function (parentNode, rights, visible) {
+                        if ((parentNode == null) || (visible == false)) { setParentDeviceResponse("Invalid parent device"); return; }
+                        if (parentNode.parent != null) { setParentDeviceResponse("The parent device is itself nested under another device"); return; }
+                        db.GetAllTypeNoTypeFieldMeshFiltered([parentNode.meshid], null, domain.id, 'node', null, 0, 100000, function (err, docs) { // All devices in the parent's device group
+                            if (err != null) { setParentDeviceResponse("Database error"); return; }
+                            setParentDeviceEx(parentNode, docs);
+                        });
                     });
                     break;
                 }
@@ -3774,7 +4075,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                                 mesh = parent.meshes[command.meshid];
                                 if (mesh == null) { err = 'Unknown device group'; } // Check if the group exists
                                 else if (mesh.mtype != 2) { err = 'Invalid group type'; } // Check if this is the correct group type
-                                else if (parent.IsMeshViewable(user, mesh) == false) { err = 'Not allowed'; } // Check if this user has rights to do this
+                                else if ((parent.IsMeshViewable(user, mesh) == false) || ((parent.GetMeshRights(user, mesh) & (MESHRIGHT_EDITMESH | MESHRIGHT_MANAGECOMPUTERS)) == 0)) { err = 'Not allowed'; } // Check if this user has rights to do this
                             }
                         }
                     } catch (ex) { err = 'Validation exception: ' + ex; }
@@ -3856,6 +4157,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             // Can only perform this operation on other users of our group.
                             var chguser = parent.users[command.id];
                             if (chguser == null) break; // This user does not exists
+                            if ((obj.crossDomain !== true) && (chguser.domain != domain.id)) break; // Operation only valid for current domain
                             if ((user.groups != null) && (user.groups.length > 0) && ((chguser.groups == null) || (findOne(chguser.groups, user.groups) == false))) break;
                             db.Set({ _id: 'nt' + command.id, type: 'note', value: command.notes }); // Set the note for this user
                         }
@@ -3993,15 +4295,22 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                         var otplib = null;
                         try { otplib = require('otplib'); } catch (ex) { }
                         if (otplib == null) { break; }
-                        const verified = require('otplib').verifySync({ 
-                            epochTolerance: 60, 
-                            token: command.token, 
-                            secret: command.secret,
-                            guardrails: otplib.createGuardrails({
-                                MIN_SECRET_BYTES: 10, // https://github.com/yeojz/otplib/issues/671#issuecomment-4368647105
-                            })
-                        });
-                        if (verified.valid === true) {
+                        let verified = null;
+                        try {
+                            verified = require('otplib').verifySync({
+                                epochTolerance: 60,
+                                token: command.token,
+                                secret: command.secret,
+                                guardrails: otplib.createGuardrails({
+                                    MIN_SECRET_BYTES: 10, // https://github.com/yeojz/otplib/issues/671#issuecomment-4368647105
+                                })
+                            });
+                        } catch (ex) {
+                            // Malformed token (e.g. pasted Base32 secret) makes otplib throw TokenFormatError.
+                            // Swallow it and report failure instead of crashing the whole MeshCentral service.
+                            parent.parent.debug('user', 'otpauth-setup: Invalid OTP token, not enabling 2FA: ' + ex);
+                        }
+                        if ((verified != null) && (verified.valid === true)) {
                             // Token is valid, activate 2-step login on this account.
                             user.otpsecret = command.secret;
                             parent.db.SetUser(user);
@@ -4270,7 +4579,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if (common.validateString(command.nodeid, 1, 1024) == false) break; // Check nodeid
                     parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
                         // Only allow use of devices with full rights
-                        if ((node == null) || (visible == false) || (rights != 0xFFFFFFFF) || (node.agent == null) || (node.agent.id != 14) || (node.pmt == null)) return;
+                        if ((node == null) || (visible == false) || (rights != 0xFFFFFFFF) || (node.agent == null) || (node.agent.id != 14 && node.agent.id != 46) || (node.pmt == null)) return;
 
                         // Encode the cookie
                         const code = Buffer.from(user.name).toString('base64');
@@ -4369,12 +4678,23 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 }
             case 'userWebState': {
                 if ((user.siteadmin != 0xFFFFFFFF) && ((user.siteadmin & 1024) != 0)) return; // If this account is settings locked, return here.
-                if (common.validateString(command.state, 1, 30000) == false) break; // Check state size, no more than 30k
+                if (common.validateString(command.state, 1, 120000) == false) break; // Check state size, no more than 120k
                 command.state = parent.filterUserWebState(command.state); // Filter the state to remove anything bad
                 if ((command.state == null) || (typeof command.state !== 'string')) break; // If state did not validate correctly, quit here.
                 command.domain = domain.id;
                 db.Set({ _id: 'ws' + user._id, state: command.state });
                 parent.parent.DispatchEvent([user._id], obj, { action: 'userWebState', nolog: 1, domain: domain.id, state: command.state });
+                break;
+            }
+            case 'leftBarLinks': {
+                // A server administrator changes the left bar links shown to all users of the domain
+                if ((domain.leftbarlinks == null) || (typeof domain.leftbarlinks != 'object')) break;
+                if (user.siteadmin != SITERIGHT_ADMIN) break;
+                var links = parent.filterLeftBarSharedLinks(command.links);
+                if (links == null) break;
+                var userOrder = (typeof command.userOrder == 'boolean') ? command.userOrder : (parent.leftBarUserOrder[domain.id] === true);
+                parent.setLeftBarSharedLinks(domain, links, userOrder);
+                parent.parent.DispatchEvent(['server-allusers'], obj, { action: 'leftBarLinks', nolog: 1, domain: domain.id, shared: links, userOrder: userOrder });
                 break;
             }
             case 'getNotes':
@@ -4415,6 +4735,15 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             });
                         }
                     } else if ((idtype == 'user') && ((user.siteadmin & 2) != 0)) {
+                        var chguser = parent.users[command.id];
+                        if (chguser == null) break;
+                        
+                        // Only a full admin can read the notes of another full admin.
+                        if ((chguser.siteadmin === SITERIGHT_ADMIN) && (user.siteadmin !== SITERIGHT_ADMIN)) break;
+                        
+                        // If a manager has groups, we verify that the goal is in the same group.
+                        if ((user.groups != null) && (user.groups.length > 0) && ((chguser.groups == null) || (findOne(chguser.groups, user.groups) == false))) break;
+
                         // Get the notes about this node
                         db.Get('nt' + command.id, function (err, notes) {
                             try {
@@ -4456,6 +4785,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     if ((smesh.length != 3) || (smesh[0] != 'mesh') || (smesh[1] != domain.id)) { err = 'Invalid group id'; }
                     mesh = parent.meshes[command.meshid];
                     if ((mesh == null) || (parent.IsMeshViewable(user, mesh) == false)) { err = 'Invalid group id'; }
+                    else if ((parent.GetMeshRights(user, mesh) & (MESHRIGHT_EDITMESH | MESHRIGHT_MANAGECOMPUTERS)) == 0) { err = 'Not allowed'; } // A viewer can't enroll devices, same as the agent download
                 }
                 var serverName = parent.getWebServerName(domain, req);
 
@@ -4933,7 +5263,8 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
                 // Get the node and the rights for this node
                 parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
-                    if ((rights & MESHRIGHT_REMOTECONTROL) == 0) return;
+                    if ((node == null) || (node.intelamt == null) || ((rights & MESHRIGHT_REMOTECONTROL) == 0)) return;
+                    if ((rights != MESHRIGHT_ADMIN) && ((rights & MESHRIGHT_NOAMT) != 0)) return;
                     handleAmtCommand(command, node);
                 });
                 break;
@@ -4949,14 +5280,14 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
             }
             case 'plugins': {
                 // Since plugin actions generally require a server restart, use the Full admin permission
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 parent.db.getPlugins(function(err, docs) {
                     try { ws.send(JSON.stringify({ action: 'updatePluginList', list: docs, result: err })); } catch (ex) { } 
                 });
                 break;
             }
             case 'pluginLatestCheck': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 parent.parent.pluginHandler.getPluginLatest()
                 .then(function(latest) {
                     try { ws.send(JSON.stringify({ action: 'pluginVersionsAvailable', list: latest })); } catch (ex) { } 
@@ -4964,7 +5295,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 break;
             }
             case 'addplugin': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 try {
                     parent.parent.pluginHandler.getPluginConfig(command.url)
                     .then(parent.parent.pluginHandler.addPlugin)
@@ -4981,18 +5312,20 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 break;
             }
             case 'installplugin': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
-                parent.parent.pluginHandler.installPlugin(command.id, command.version_only, null, function(){
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
+                parent.parent.pluginHandler.installPlugin(command.id, command.version_only, null, function (error) {
+                    if (error) { try { ws.send(JSON.stringify({ action: 'pluginError', msg: error })); } catch (ex) { } }
                     parent.db.getPlugins(function(err, docs) {
                         try { ws.send(JSON.stringify({ action: 'updatePluginList', list: docs, result: err })); } catch (ex) { } 
                     });
+                    if (error) return;
                     var targets = ['*', 'server-users'];
                     parent.parent.DispatchEvent(targets, obj, { action: 'pluginStateChange' });
                 });
                 break;
             }
             case 'disableplugin': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 parent.parent.pluginHandler.disablePlugin(command.id, function(){
                     parent.db.getPlugins(function(err, docs) {
                         try { ws.send(JSON.stringify({ action: 'updatePluginList', list: docs, result: err })); } catch (ex) { } 
@@ -5003,7 +5336,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 break;
             }
             case 'removeplugin': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 parent.parent.pluginHandler.removePlugin(command.id, function(){
                     parent.db.getPlugins(function(err, docs) {
                         try { ws.send(JSON.stringify({ action: 'updatePluginList', list: docs, result: err })); } catch (ex) { } 
@@ -5012,7 +5345,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 break;
             }
             case 'reloadplugin': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 if (command.plugin == "ALL") {
                     // Reload all plugins
                     parent.parent.pluginHandler.reloadAllPlugins(function(result) {
@@ -5027,21 +5360,21 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 break;
             }
             case 'getpluginpermissions': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin
                 var perms = parent.parent.pluginHandler.getPluginPermissions(command.plugin);
                 try { ws.send(JSON.stringify({ action: 'pluginPermissions', plugin: command.plugin, permissions: perms })); } catch (ex) { }
                 break;
             }
             case 'setpluginpermissions': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin
                 parent.parent.pluginHandler.setPluginPermissions(command.plugin, command.data, function(err) {
-                    try { ws.send(JSON.stringify({ action: 'pluginPermissionsSet', plugin: command.plugin, success: !err, error: err })); } catch (ex) { }
+                    try { ws.send(JSON.stringify({ action: 'pluginPermissionsSet', plugin: command.plugin, success: !err, error: err ? String(err.message || err) : null })); } catch (ex) { }
                 });
                 break;
             }
             case 'getpluginpermissionlist': {
                 // Return list of users, user groups, meshes, nodes for permission assignment UI
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break;
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break;
                 
                 var result = { users: [], userGroups: [], meshes: [], nodes: [] };
                 
@@ -5102,7 +5435,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 break;
             }
             case 'getpluginversions': {
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null)) break; // Must be full admin with plugins enabled
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (parent.parent.pluginHandler == null) || (domain.myserver === false)) break; // Must be full admin with plugins enabled
                 parent.parent.pluginHandler.getPluginVersions(command.id)
                 .then(function (versionInfo) {
                     try { ws.send(JSON.stringify({ action: 'downgradePluginVersions', info: versionInfo, error: null })); } catch (ex) { } 
@@ -5167,7 +5500,9 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 // Do not allow this command when logged in using a login token
                 if (req.session.loginToken != null) break;
 
-                if ((user.siteadmin != SITERIGHT_ADMIN) || (typeof parent.parent.config.settings.autobackup.googledrive != 'object')) return;
+                // The Google Drive backup settings are server-wide, so use the same domain setting as server backups (My Server backup),
+                // which a server with several domains can turn off for the domains that shouldn't change them.
+                if ((user.siteadmin != SITERIGHT_ADMIN) || (domain.myserver === false) || ((domain.myserver != null) && (domain.myserver.backup !== true)) || (typeof parent.parent.config.settings.autobackup.googledrive != 'object')) return;
                 if (command.service == 'googleDrive') {
                     if (command.state == 0) {
                         parent.db.Remove('GoogleDriveBackup', function () { try { ws.send(JSON.stringify({ action: 'serverBackup', service: 'googleDrive', state: 1 })); } catch (ex) { } });
@@ -5849,8 +6184,9 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if (err != null) { if (command.responseid != null) { try { ws.send(JSON.stringify({ action: 'changeusernotify', responseid: command.responseid, result: err })); } catch (ex) { } } break; }
 
                 // Get the node and the rights for this node
-                parent.GetNodeWithRights(domain, xuser, command.nodeid, function (node, rights, visible) {
-                    if ((rights != 0xFFFFFFFF) && (xuser._id != command.xuserid)) return;
+                // Check the rights of the user asking, they need full rights on the device unless they are closing their own session
+                parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
+                    if ((node == null) || ((rights != 0xFFFFFFFF) && (user._id != command.xuserid))) return;
                     const desktopRelay = parent.desktoprelays[command.nodeid];
                     if ((desktopRelay == null) || (desktopRelay === 1)) return; // If the desktopRelay is equal to 1, the relay is being constructed.
                     var viewersToClose = []; // Create a list of viewers to close. We don't want to close directly because it will change "desktopRelay.viewers" and we will not enumerate correctly. 
@@ -5874,6 +6210,55 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     parent.parent.DispatchEvent(targets, obj, event);
                 });
 
+                break;
+            }
+            case 'endGuestSession': {
+                // Disconnect a guest using a device sharing link from a desktop, terminal or files session.
+                // Any user who can remote control or view the device may do this, full device rights are not needed.
+                if ((common.validateString(command.nodeid, 1, 1024) == false) || (common.validateString(command.xuserid, 1, 1024) == false) || (common.validateString(command.guestname, 1, 1024) == false)) break;
+                if (['desktop', 'terminal', 'files'].indexOf(command.protocol) == -1) break;
+                if (command.nodeid.indexOf('/') == -1) { command.nodeid = 'node/' + domain.id + '/' + command.nodeid; }
+                const guestUserSplit = command.xuserid.split('/');
+                if ((guestUserSplit.length != 3) || (guestUserSplit[0] != 'user')) break;
+                if ((obj.crossDomain !== true) && (guestUserSplit[1] != domain.id)) break; // Operation only valid for current domain
+                parent.GetNodeWithRights(domain, user, command.nodeid, function (node, rights, visible) {
+                    if ((node == null) || (visible == false)) return;
+                    if ((rights != MESHRIGHT_ADMIN) && ((rights & (MESHRIGHT_REMOTECONTROL | MESHRIGHT_REMOTEVIEWONLY)) == 0)) return;
+                    var peersToClose = [], msgid = 134, msgtype = 'desktop';
+                    if (command.protocol == 'desktop') {
+                        // Guest viewers of the desktop multiplexor
+                        const desktopRelay = parent.desktoprelays[command.nodeid];
+                        if ((desktopRelay == null) || (desktopRelay === 1) || (desktopRelay.viewers == null)) return;
+                        for (var i = 0; i < desktopRelay.viewers.length; i++) {
+                            const viewer = desktopRelay.viewers[i];
+                            if ((viewer.user != null) && (viewer.user._id == command.xuserid) && (viewer.guestName == command.guestname)) { peersToClose.push(viewer); }
+                        }
+                    } else {
+                        // Guest browser side of terminal (p=1) and files (p=5) relays
+                        const p = (command.protocol == 'terminal') ? '1' : '5';
+                        msgid = (command.protocol == 'terminal') ? 135 : 136; msgtype = command.protocol;
+                        for (var i in parent.wsrelays) {
+                            const relay = parent.wsrelays[i];
+                            if ((relay == null) || (typeof relay != 'object')) continue;
+                            const peers = [relay.peer1, relay.peer2];
+                            for (var j in peers) {
+                                const peer = peers[j];
+                                if ((peer == null) || (peer.guestname !== command.guestname) || (peer.nodeid != command.nodeid) || (peer.user == null) || (peer.user._id != command.xuserid)) continue;
+                                if ((peer.req == null) || (peer.req.query == null) || (String(peer.req.query.p) != p)) continue;
+                                if (peersToClose.indexOf(peer) == -1) { peersToClose.push(peer); }
+                            }
+                        }
+                    }
+                    if (peersToClose.length == 0) return;
+                    for (var i = 0; i < peersToClose.length; i++) { try { peersToClose[i].close(); } catch (ex) { } } // Close after enumerating, closing changes the lists
+
+                    // Log the guest disconnection
+                    const xusername = guestUserSplit[2] + '/' + command.guestname;
+                    var event = { etype: 'user', userid: user._id, username: user.name, nodeid: command.nodeid, xuserid: command.xuserid, guestname: command.guestname, action: 'endsession', msgid: msgid, msgArgs: [xusername], msg: 'Forcibly disconnected ' + msgtype + ' session of user ' + xusername, domain: domain.id };
+                    if ((user._id === req.session.userid) && (req.session.tokenUser != null) && (req.session.tokenName != null)) { event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser; }
+                    if (db.changeStream) { event.noact = 1; } // If DB change stream is active, don't use this event to change the user. Another event will come.
+                    parent.parent.DispatchEvent(['*', user._id, command.xuserid], obj, event);
+                });
                 break;
             }
             case 'satellite': {
@@ -6009,6 +6394,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         'agentdisconnect': serverCommandAgentDisconnect,
         'authcookie': serverCommandAuthCookie,
         'changeemail': serverCommandChangeEmail,
+        'configeditor': serverCommandConfigEditor,
         'changelang': serverCommandChangeLang,
         'close': serverCommandClose,
         'confirmPhone': serverCommandConfirmPhone,
@@ -6033,10 +6419,13 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         'removeMessaging': serverCommandRemoveMessaging,
         'removeuserfromusergroup': serverCommandRemoveUserFromUserGroup,
         'report': serverCommandReport,
+        'serveragentissues': serverCommandServerAgentIssues,
+        'serverclearagentissues': serverCommandServerClearAgentIssues,
         'serverclearerrorlog': serverCommandServerClearErrorLog,
         'serverconsole': serverCommandServerConsole,
         'servererrors': serverCommandServerErrors,
         'serverconfig': serverCommandServerConfig,
+        'serverconfigbackup': serverCommandServerConfigBackup,
         'serverbackuppassword': serverCommandServerBackuppassword,
         'serverstats': serverCommandServerStats,
         'servertimelinestats': serverCommandServerTimelineStats,
@@ -6059,7 +6448,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
     const serverUserCommands = {
         '2falock': [serverUserCommand2faLock, "Shows and changes the 2FA lock state"],
         'acceleratorsstats': [serverUserCommandAcceleratorsStats, "Show data on work being offloaded to other CPU's"],
-        'agentissues': [serverUserCommandAgentIssues, ""],
+        'agentissues': [serverUserCommandAgentIssues, "Displays the recent agent issues. Use agentissues clear to clear them and reset the agent error counters."],
         'agentstats': [serverUserCommandAgentStats, ""],
         'amtacm': [serverUserCommandAmtAcm, ""],
         'amtmanager': [serverUserCommandAmtManager, ""],
@@ -6067,6 +6456,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         'amtstats': [serverUserCommandAmtStats, ""],
         'args': [serverUserCommandArgs, ""],
         'autobackup': [serverUserCommandAutoBackup, ""],
+        'autotags': [serverUserCommandAutoTags, "Shows the tags auto tags would give a device: autotags <nodeid>. Without a device, summarizes the config."],
         'backupconfig': [serverUserCommandBackupConfig, ""],
         'badlogins': [serverUserCommandBadLogins, "Displays or resets the invalid login rate limiting table."],
         'bad2fa': [serverUserCommandBad2fa, "Displays or resets the invalid 2FA rate limiting table."],
@@ -6117,12 +6507,18 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         'webstats': [serverUserCommandWebStats, ""]
     };
 
+    function getDelegatedMeshRights(rights, requested, existing) {
+        if (rights == MESHRIGHT_ADMIN) return requested;
+        // Restrictions must survive delegation and edits to an existing link.
+        return ((requested & rights & ~MESHRIGHT_RESTRICTIONS) | ((requested | rights | existing) & MESHRIGHT_RESTRICTIONS)) >>> 0;
+    }
+
     function serverCommandAddDeviceUser(command) {
         if (typeof command.userid == 'string') { command.userids = [command.userid]; }
         var err = null;
         try {
             if (common.validateString(command.nodeid, 1, 1024) == false) { err = 'Invalid nodeid'; } // Check the nodeid
-            else if (common.validateInt(command.rights) == false) { err = 'Invalid rights'; } // Device rights must be an integer
+            else if ((Number.isInteger(command.rights) == false) || (common.validateInt(command.rights, 0, MESHRIGHT_ADMIN) == false)) { err = 'Invalid rights'; }
             else if ((command.rights & 7) != 0) { err = 'Invalid rights'; } // EDITMESH, MANAGEUSERS or MANAGECOMPUTERS rights can't be assigned to a user to device link
             else if ((common.validateStrArray(command.usernames, 1, 128) == false) && (common.validateStrArray(command.userids, 1, 128) == false)) { err = 'Invalid usernames'; } // Username is between 1 and 128 characters
             else {
@@ -6179,6 +6575,10 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if (command.nodeid.split('/')[1] != newuserid.split('/')[1]) return; // Domain mismatch
     
                 if (newuser != null) {
+                    var targetRights = ((newuser.links != null) && (newuser.links[command.nodeid] != null)) ? newuser.links[command.nodeid].rights : 0;
+                    if ((rights != MESHRIGHT_ADMIN) && ((targetRights == MESHRIGHT_ADMIN) || ((command.remove === true) && ((targetRights & MESHRIGHT_RESTRICTIONS) != 0)))) continue;
+                    var delegatedRights = getDelegatedMeshRights(rights, command.rights, targetRights);
+
                     // Add this user to the dispatch target list
                     dispatchTargets.push(newuser._id);
     
@@ -6198,11 +6598,11 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     } else {
                         // Add the new link to this user
                         if (newuser.links == null) { newuser.links = {}; }
-                        newuser.links[command.nodeid] = { rights: command.rights };
+                        newuser.links[command.nodeid] = { rights: delegatedRights };
     
                         // Add the new link to the device
                         if (node.links == null) { node.links = {}; }
-                        node.links[newuserid] = { rights: command.rights };
+                        node.links[newuserid] = { rights: delegatedRights };
                         nodeChanged = true;
                     }
     
@@ -6279,7 +6679,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         var selfMeshRights = 0;
         try {
             if (common.validateString(command.meshid, 8, 134) == false) { err = 'Invalid groupid'; } // Check the meshid
-            else if (common.validateInt(command.meshadmin) == false) { err = 'Invalid group rights'; } // Mesh rights must be an integer
+            else if ((Number.isInteger(command.meshadmin) == false) || (common.validateInt(command.meshadmin, 0, MESHRIGHT_ADMIN) == false)) { err = 'Invalid group rights'; }
             else if ((common.validateStrArray(command.usernames, 1, 128) == false) && (common.validateStrArray(command.userids, 1, 128) == false)) { err = 'Invalid usernames'; } // Username is between 1 and 128 characters
             else {
                 if (command.meshid.indexOf('/') == -1) { command.meshid = 'mesh/' + domain.id + '/' + command.meshid; }
@@ -6331,16 +6731,16 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 if ((targetMeshRights === MESHRIGHT_ADMIN) && (selfMeshRights != MESHRIGHT_ADMIN)) { msgs.push("Can't change rights of device group administrator"); continue; } // A non-admin can't kick out an admin
     
                 if (command.remove === true) {
+                    if ((selfMeshRights != MESHRIGHT_ADMIN) && ((targetMeshRights & MESHRIGHT_RESTRICTIONS) != 0)) { msgs.push("Can't remove restricted rights"); continue; }
                     // Remove mesh from user or user group
-                    delete newuser.links[command.meshid];
+                    if (newuser.links != null) { delete newuser.links[command.meshid]; }
                 } else {
-                    // Adjust rights since we can't add more rights that we have outself for MESHRIGHT_MANAGEUSERS
                     if ((selfMeshRights != MESHRIGHT_ADMIN) && (command.meshadmin == MESHRIGHT_ADMIN)) { msgs.push("Can't set device group administrator, if not administrator"); continue; }
-                    if (((selfMeshRights & 2) == 0) && ((command.meshadmin & 2) != 0) && ((targetMeshRights & 2) == 0)) { command.meshadmin -= 2; }
+                    var delegatedRights = getDelegatedMeshRights(selfMeshRights, command.meshadmin, targetMeshRights);
     
                     // Add mesh to user or user group
                     if (newuser.links == null) { newuser.links = {}; }
-                    if (newuser.links[command.meshid]) { newuser.links[command.meshid].rights = command.meshadmin; } else { newuser.links[command.meshid] = { rights: command.meshadmin }; }
+                    if (newuser.links[command.meshid]) { newuser.links[command.meshid].rights = delegatedRights; } else { newuser.links[command.meshid] = { rights: delegatedRights }; }
                 }
                 if (newuserid.startsWith('user/')) { db.SetUser(newuser); }
                 else if (newuserid.startsWith('ugrp/')) { db.Set(newuser); }
@@ -6374,7 +6774,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                     event = { etype: 'mesh', username: newuser.name, userid: user._id, meshid: mesh._id, name: mesh.name, mtype: mesh.mtype, desc: mesh.desc, action: 'meshchange', links: mesh.links, msg: 'Removed user ' + newuser.name + ' from device group ' + mesh.name, domain: domain.id, invite: mesh.invite };
                 } else {
                     // Add userid to the mesh
-                    mesh.links[newuserid] = { name: newuser.name, rights: command.meshadmin };
+                    mesh.links[newuserid] = { name: newuser.name, rights: delegatedRights };
                     db.Set(mesh);
                     event = { etype: 'mesh', username: newuser.name, userid: user._id, meshid: mesh._id, name: mesh.name, mtype: mesh.mtype, desc: mesh.desc, action: 'meshchange', links: mesh.links, msg: 'Added user ' + newuser.name + ' to device group ' + mesh.name, domain: domain.id, invite: mesh.invite };
                 }
@@ -6495,7 +6895,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                             db.Set(ugroup);
 
                             // Notify user group change
-                            var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msgid: 80, msgArgs: [newuser.name, ugroup.name], msg: 'Added user ' + newuser.name + ' to user group ' + ugroup.name, addUserDomain: newuserdomain.id };
+                            var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: ugroup._id, name: ugroup.name, desc: ugroup.desc, action: 'usergroupchange', links: ugroup.links, msgid: 80, msgArgs: [newuser.name, ugroup.name], msg: 'Added user ' + newuser.name + ' to user group ' + ugroup.name, domain: ugroup._id.split('/')[1] };
                             if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                                 event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                             }
@@ -6694,7 +7094,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 db.Set(group);
 
                 // Notify user group change
-                var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: group._id, name: group.name, desc: group.desc, action: 'usergroupchange', links: group.links, msgid: 71, msgArgs: [knownUsers.map((u)=>u.name), group.name], msg: 'Added user(s) ' + knownUsers.map((u)=>u.name) + ' to user group ' + group.name, addUserDomain: domain.id };
+                var event = { etype: 'ugrp', userid: user._id, username: user.name, ugrpid: group._id, name: group.name, desc: group.desc, action: 'usergroupchange', links: group.links, msgid: 71, msgArgs: [knownUsers.map((u)=>u.name), group.name], msg: 'Added user(s) ' + knownUsers.map((u)=>u.name) + ' to user group ' + group.name, domain: addUserDomain.id };
                 if(user._id === req.session.userid && req.session.tokenUser != null && req.session.tokenName != null) {
                     event.tokenName = req.session.tokenName; event.tokenUser = req.session.tokenUser;
                 }
@@ -6727,7 +7127,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         try {
             ws.send(JSON.stringify({
                 action: 'authcookie',
-                cookie: parent.parent.encodeCookie({ userid: user._id, domainid: domain.id, ip: req.clientIp }, parent.parent.loginCookieEncryptionKey),
+                cookie: parent.parent.encodeCookie({ userid: user._id, domainid: domain.id, ip: req.clientIp, x: req.session.x }, parent.parent.loginCookieEncryptionKey),
                 rcookie: parent.parent.encodeCookie({ ruserid: user._id, x: req.session.x }, parent.parent.loginCookieEncryptionKey)
             }));
         } catch (ex) { }
@@ -6884,10 +7284,17 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
     }
 
     function serverCommandServerBackuppassword(command) {
+        // The password set here is used by the next server backup or restore, whoever starts it, so only users who may back up
+        // (prepare === true) or restore (otherwise) the server from this domain can set it, or ask if a configured password exists.
+        const myserver = domain.myserver;
+        const mayBackup = ((user.siteadmin & SITERIGHT_SERVERBACKUP) != 0) && (myserver !== false) && ((myserver == null) || (myserver.backup === true));
+        const mayRestore = ((user.siteadmin & SITERIGHT_SERVERRESTORE) != 0) && (myserver !== false) && ((myserver == null) || (myserver.restore === true));
         if (command.check) {
+            if ((mayBackup == false) && (mayRestore == false)) return;
             //check for existing config.json password for requestercheckbox
             obj.send({ action: 'backuprestore', data: (Object.hasOwn(parent.parent.config.settings.autobackup, 'zippassword')), dialog: command.dialog });
-        } else {       
+        } else {
+            if ((command.prepare === true) ? (mayBackup == false) : (mayRestore == false)) return;
             parent.parent.config.settings.autobackup.zippasswordrequest = command.override ? parent.parent.config.settings.autobackup.zippassword : command.password;
             if (command.prepare === true) { prepareServerBackup(); }
         }
@@ -6924,6 +7331,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         else {
             emailuser = parent.users[command.userid];
             if (emailuser == null) { errMsg = 'Invalid userid'; }
+            else if ((obj.crossDomain !== true) && (emailuser.domain != domain.id)) { errMsg = 'Invalid userid'; } // Operation only valid for current domain
             else if (emailuser.email == null) { errMsg = 'No validated email address for this user'; }
             else if (emailuser.emailVerified !== true) { errMsg = 'No validated email address for this user'; }
         }
@@ -7364,9 +7772,56 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         }
     }
 
+    // Web configuration editor (My Server tab, "Edit server configuration"). Off unless "webConfigEditor": true is in the settings section of config.json.
+    // config.json holds the server secrets and decides how the server starts, so only full administrators of the default domain can use it.
+    function serverCommandConfigEditor(command) {
+        if (req.session.loginToken != null) return; // Not when logged in using a login token
+        if ((user.siteadmin != SITERIGHT_ADMIN) || (domain.id !== '') || (domain.myserver === false)) return;
+        const configEditor = require('./configeditor.js');
+        const reply = function (x) { x.action = 'configeditor'; x.sub = command.sub; if (command.responseid != null) { x.responseid = command.responseid; } obj.send(x); };
+        if (configEditor.isEnabled(parent.parent) == false) { reply({ err: "The configuration editor is not enabled. Add \"webConfigEditor\": true to the settings section of config.json." }); return; }
+        switch (command.sub) {
+            case 'load': {
+                configEditor.load(parent.parent, function (r) { reply(r); });
+                break;
+            }
+            case 'save': {
+                configEditor.save(parent.parent, command.text, command.hash, function (r) {
+                    if (r.err == null) {
+                        parent.parent.debug('web', 'Configuration file changed by ' + user._id + ', backup: ' + r.backup);
+                        const event = { etype: 'user', userid: user._id, username: user.name, action: 'configeditor', msg: 'Changed the server configuration file', domain: domain.id };
+                        parent.parent.DispatchEvent(['*', user._id], obj, event);
+                    }
+                    reply(r);
+                });
+                break;
+            }
+            case 'restart': {
+                const event = { etype: 'user', userid: user._id, username: user.name, action: 'configeditor', msg: 'Restarted the server from the configuration editor', domain: domain.id };
+                parent.parent.DispatchEvent(['*', user._id], obj, event);
+                reply({ restarting: true });
+                configEditor.restart();
+                break;
+            }
+        }
+    }
+
     function serverCommandServerClearErrorLog(command) {
         // Clear the server error log if user has site update permissions
         if (userHasSiteUpdate()) { fs.unlink(parent.parent.getConfigFilePath('mesherrors.txt'), function (err) { }); }
+    }
+
+    function serverCommandServerAgentIssues(command) {
+        // Recent agent issues are shown to the same administrators as the server error log
+        if (userHasSiteUpdate() && domainHasMyServerErrorLog()) { obj.send({ action: 'serveragentissues', issues: parent.getAgentIssues(), time: parent.agentIssuesTime }); }
+    }
+
+    function serverCommandServerClearAgentIssues(command) {
+        // Clear the agent issues and reset the agent error counters
+        if (userHasSiteUpdate() && domainHasMyServerErrorLog()) {
+            parent.clearAgentIssues();
+            obj.SendServerStats();
+        }
     }
 
     function serverCommandServerConsole(command) {
@@ -7402,7 +7857,29 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         // Load the server config.json. This is a sensitive file so care must be taken to only send to trusted administrators.
         if (userHasSiteUpdate() && (domain.myserver !== false) && ((domain.myserver == null) || (domain.myserver.config === true))) {
             const configFilePath = common.joinPath(parent.parent.datapath, (parent.parent.args.configfile ? parent.parent.args.configfile : 'config.json'));
-            fs.readFile(configFilePath, 'utf8', function (err, data) { obj.send({ action: 'serverconfig', data: data }); });
+            fs.readFile(configFilePath, 'utf8', function (err, data) {
+                // Also send a sanitized copy, safe for sharing in bug reports.
+                var sanitized = null, sanitizeError = null;
+                if (data != null) { try { sanitized = require('./configsanitizer.js').sanitizeConfig(data); } catch (ex) { sanitizeError = ex.message; } }
+                obj.send({ action: 'serverconfig', data: data, sanitized: sanitized, sanitizeError: sanitizeError });
+            });
+        }
+    }
+
+    function serverCommandServerConfigBackup(command) {
+        // Send the server config.json packed in a password protected AES-256 ZIP file. Same access rules as 'serverconfig'.
+        if (userHasSiteUpdate() && (domain.myserver !== false) && ((domain.myserver == null) || (domain.myserver.config === true))) {
+            if ((typeof command.password != 'string') || (command.password.length < 8) || (command.password.length > 256)) { obj.send({ action: 'serverconfigbackup', error: 'Invalid password' }); return; }
+            const configFileName = (parent.parent.args.configfile ? parent.parent.args.configfile : 'config.json');
+            const configFilePath = common.joinPath(parent.parent.datapath, configFileName);
+            fs.readFile(configFilePath, 'utf8', function (err, data) {
+                if (data == null) { obj.send({ action: 'serverconfigbackup', error: 'Server has no config file' }); return; }
+                require('./configsanitizer.js').encryptConfig(data, command.password, path.basename(configFileName)).then(function (zip) {
+                    obj.send({ action: 'serverconfigbackup', data: zip.toString('base64') });
+                }).catch(function (ex) {
+                    obj.send({ action: 'serverconfigbackup', error: ex.message });
+                });
+            });
         }
     }
 
@@ -7476,6 +7953,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         else {
             smsuser = parent.users[command.userid];
             if (smsuser == null) { errMsg = "Invalid username"; }
+            else if ((obj.crossDomain !== true) && (smsuser.domain != domain.id)) { errMsg = "Invalid username"; } // Operation only valid for current domain
             else if (smsuser.phone == null) { errMsg = "No phone number for this user"; }
         }
 
@@ -7499,6 +7977,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         else {
             msguser = parent.users[command.userid];
             if (msguser == null) { errMsg = "Invalid username"; }
+            else if ((obj.crossDomain !== true) && (msguser.domain != domain.id)) { errMsg = "Invalid username"; } // Operation only valid for current domain
             else if (msguser.msghandle == null) { errMsg = "No messaging service configured for this user"; }
         }
 
@@ -7537,6 +8016,7 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
         var chguser = parent.users[uid], flags = 0, change = 0;
         if (chguser == null) return;
+        if ((obj.crossDomain !== true) && (chguser.domain != domain.id)) return; // Operation only valid for current domain
         if (typeof chguser.flags == 'number') { flags = chguser.flags; }
 
         if (command.image == 0) {
@@ -7968,11 +8448,18 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
     }
 
     function serverUserCommandAgentIssues(cmdData) {
-        var stats = parent.getAgentIssues();
-        if (stats.length == 0) {
-            cmdData.result = "No agent issues.";
+        if (cmdData.cmdargs['_'] == 'clear') {
+            parent.clearAgentIssues();
+            cmdData.result = 'Done.';
+        } else if (cmdData.cmdargs['_'] == '') {
+            var stats = parent.getAgentIssues();
+            if (stats.length == 0) {
+                cmdData.result = "No agent issues.";
+            } else {
+                for (var i in stats) { cmdData.result += new Date(stats[i][0]).toLocaleString() + ', ' + stats[i][1] + ', ' + stats[i][2] + '\r\n'; }
+            }
         } else {
-            for (var i in stats) { cmdData.result += stats[i].join(', ') + '\r\n'; }
+            cmdData.result = 'Usage: agentissues [clear]';
         }
     }
 
@@ -8285,6 +8772,88 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
 
     function serverUserCommandVersions(cmdData) {
         cmdData.result = JSON.stringify(process.versions, null, 4);
+    }
+
+    // Whether a device's agent runs this server's current core, and whether that core has auto tag collectors. Collector
+    // values and the LAN address only come from that core, so this is the usual reason they are missing.
+    function describeAgentCore(nodeid) {
+        const agent = parent.wsagents[nodeid];
+        if (agent == null) return 'Agent: not connected. Collectors run, and their values arrive, while the agent is connected.';
+        if (agent.agentCoreCheck == 1000) return 'Agent core: a custom core set on this agent, which the server does not replace. It needs the server\'s core for collectors.';
+        if ((typeof agent.agentCoreHash == 'string') && /^\0+$/.test(agent.agentCoreHash)) return 'Agent core: the agent reports a custom core, which the server does not replace. It needs the server\'s core for collectors.';
+        const name = agent.agentCoreName, server = parent.parent;
+        const core = (name != null) && (server.defaultMeshCores != null) ? server.defaultMeshCores[name] : null;
+        if (core == null) return 'Agent core: this server has no core for this agent type' + ((name != null) ? (' (' + name + ')') : '') + '.';
+        const src = server.meshCoreSource || {};
+        if (core.indexOf('addModule("autotag-collect"') == -1) {
+            return 'Agent core: this server\'s own agent core has no auto tag collectors. It is built from ' + (src.core ? (src.core + '/meshcore.js') : 'meshcore.js') + ' and ' + (src.modules || 'modules_meshcore') + ', which are older than this feature' + ((src.core == server.datapath) ? ' (a custom meshcore.js in the data folder overrides the one in agents/: remove or update it, then restart)' : '') + '.';
+        }
+        if (agent.agentCoreHash == null) return 'Agent core: not checked yet (the agent is still connecting).';
+        if (agent.agentCoreHash != server.defaultMeshCoresHash[name]) return 'Agent core: older than this server\'s core. The server sends the new core when the agent connects; if this stays, restart the agent service on the device.';
+        return 'Agent core: this server\'s current core, which has collectors.';
+    }
+
+    // Work out a device's generated tags, tag colors and toolbar tags in place, from config.json and its group's and its own
+    // auto tag settings, using its stored system information and collector values. Calls func(info) when done, with what was
+    // used: { rules, si, collected, errors }. Unless this is a dry run, a connected agent is told about the device's settings,
+    // so it reloads them and runs the right collectors.
+    function applyAutoTagsToNode(node, mesh, func, dryRun) {
+        const autoTags = require('./autotags.js');
+        const rules = autoTags.getRulesFor(domain, mesh, autoTags.nodeLayer(node), function (msg) { console.log(msg); });
+        const done = function (info) {
+            if (dryRun !== true) { const agent = parent.wsagents[node._id]; if ((agent != null) && (typeof agent.autoTagConfigChanged == 'function')) { agent.autoTagConfigChanged(node); } }
+            func(info);
+        };
+        if (rules == null) { autoTags.update(null, node, null, mesh, null); done({ rules: null }); return; }
+        db.Get('si' + node._id, function (err, sis) {
+            db.Get('at' + node._id, function (err, ats) {
+                const at = ((ats != null) && (ats.length == 1)) ? ats[0] : null;
+                const info = { rules: rules, si: ((sis != null) && (sis.length == 1)) ? autoTags.pruneSysInfo(rules, sis[0]) : null, collected: (at != null) ? autoTags.cleanCollected(rules, at.data) : null, errors: (at != null) ? autoTags.cleanCollectorErrors(rules, at.errors) : null };
+                try { autoTags.update(rules, node, info.si, mesh, info.collected); } catch (ex) { console.log('AutoTags: ' + ex); }
+                done(info);
+            });
+        });
+    }
+
+    // Dry run of the domain's auto tag rules on one device, to check rules without waiting for the agent to report.
+    function serverUserCommandAutoTags(cmdData) {
+        const autoTags = require('./autotags.js');
+        const log = function (msg) { console.log(msg); };
+        const rules = autoTags.getRules(domain, log);
+        var nodeid = cmdData.cmdargs['_'][0];
+        if (nodeid == null) {
+            cmdData.result = ((rules == null) ? 'No auto tags in config.json for this domain.' : ('config.json: ' + rules.rules.length + ' rule(s), ' + rules.colors.length + ' color rule(s), collectors: ' + (Object.keys(rules.collectors).join(', ') || 'none'))) + '\r\nGroups and devices can add their own in the web UI.\r\nUsage: autotags <nodeid>';
+            return;
+        }
+        nodeid = String(nodeid);
+        if (nodeid.indexOf('/') == -1) { nodeid = 'node/' + domain.id + '/' + nodeid; }
+        const reply = function (text) { try { obj.send({ action: 'serverconsole', value: text, tag: cmdData.command.tag }); } catch (ex) { } };
+        db.Get(nodeid, function (err, nodes) {
+            if ((nodes == null) || (nodes.length != 1) || (nodes[0].domain != domain.id)) { reply('Device not found.'); return; }
+            const node = nodes[0], mesh = parent.meshes[node.meshid];
+            const nodeRules = autoTags.getRulesFor(domain, mesh, autoTags.nodeLayer(node), log);
+            if (nodeRules == null) { reply('No auto tags apply to this device (config.json, its group and the device have none).'); return; }
+            db.Get('si' + nodeid, function (err, sis) {
+                db.Get('at' + nodeid, function (err, ats) {
+                    const si = ((sis != null) && (sis.length == 1)) ? autoTags.pruneSysInfo(nodeRules, sis[0]) : null;
+                    const collected = ((ats != null) && (ats.length == 1)) ? autoTags.cleanCollected(nodeRules, ats[0].data) : null;
+                    const errors = ((ats != null) && (ats.length == 1)) ? autoTags.cleanCollectorErrors(nodeRules, ats[0].errors) : null;
+                    const r = autoTags.computeTags(nodeRules, node, si, mesh, collected);
+                    const x = [];
+                    x.push('Rules: ' + nodeRules.rules.length + ' (config.json' + ((mesh && mesh.autotagcfg) ? ', group' : '') + (node.autotagcfg ? ', device' : '') + (node.tagtemplates ? ', ' + node.tagtemplates.length + ' template(s)' : '') + '), collectors: ' + (Object.keys(nodeRules.collectors).join(', ') || 'none'));
+                    x.push('Generated tags: ' + ((r.tags.length > 0) ? r.tags.join(', ') : '(none)'));
+                    for (var t in r.colors) { x.push('  ' + t + ' -> ' + r.colors[t]); }
+                    x.push('Tags on device: ' + (Array.isArray(node.tags) ? node.tags.join(', ') : '(none)'));
+                    x.push('Added by auto tags: ' + (Array.isArray(node.autotags) ? node.autotags.join(', ') : '(none)'));
+                    x.push('Collected values: ' + ((collected != null) ? JSON.stringify(collected) : '(none)'));
+                    if ((errors != null) && (Object.keys(errors).length > 0)) { x.push('Collector errors: ' + JSON.stringify(errors)); }
+                    x.push(describeAgentCore(node._id));
+                    const none = autoTags.explainRules(nodeRules, node, si, mesh, collected, errors).filter(function (e) { return e.tags.length == 0; });
+                    if (none.length > 0) { x.push('Rules that made no tag:'); for (var i in none) { x.push('  ' + none[i].rule + '\r\n      ' + none[i].reason); } }
+                    reply(x.join('\r\n'));
+                });
+            });
+        });
     }
 
     function serverUserCommandArgs(cmdData) {
@@ -8890,17 +9459,22 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
         var usersplit = user._id.split('/'), domainx = 'domain';
         if (usersplit[1].length > 0) domainx = 'domain-' + usersplit[1];
 
-        // Read all files recursively
-        try {
-            files.filetree.f[user._id].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2]));
-        } catch (e) {
-            // TODO: We may want to fake this file structure until it's needed.
-            // Got an error, try to create all the folders and try again...
-            try { fs.mkdirSync(parent.filespath); } catch (e) { }
-            try { fs.mkdirSync(parent.path.join(parent.filespath, domainx)); } catch (e) { }
-            try { fs.mkdirSync(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2])); } catch (e) { }
-            try { fs.mkdirSync(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2] + '/Public')); } catch (e) { }
-            try { files.filetree.f[user._id].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2])); } catch (e) { }
+        if ((usersplit.length != 3) || (common.validateObjectIdSegment(usersplit[2]) == false)) {
+            // This user id can't be mapped safely to a "My Files" folder, don't offer one. Device group files are still listed.
+            delete files.filetree.f[user._id];
+        } else {
+            // Read all files recursively
+            try {
+                files.filetree.f[user._id].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2]));
+            } catch (e) {
+                // TODO: We may want to fake this file structure until it's needed.
+                // Got an error, try to create all the folders and try again...
+                try { fs.mkdirSync(parent.filespath); } catch (e) { }
+                try { fs.mkdirSync(parent.path.join(parent.filespath, domainx)); } catch (e) { }
+                try { fs.mkdirSync(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2])); } catch (e) { }
+                try { fs.mkdirSync(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2] + '/Public')); } catch (e) { }
+                try { files.filetree.f[user._id].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/user-' + usersplit[2])); } catch (e) { }
+            }
         }
 
         // Add files for each mesh
@@ -8916,6 +9490,35 @@ module.exports.CreateMeshUser = function (parent, db, ws, req, args, domain, use
                 files.filetree.f[mesh._id].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/mesh-' + meshsplit[2]));
             } catch (e) {
                 files.filetree.f[mesh._id].f = {}; // Got an error, return empty folder. We will create the folder only when needed.
+            }
+        }
+
+        // Add files for each user group the user is a member of, or every user group for users who manage user groups.
+        // Members can only read them, ro tells the web page.
+        for (var i in parent.userGroups) {
+            const ugrp = parent.userGroups[i], ugrights = parent.getUserGroupFileRights(user, ugrp._id, domain);
+            if (ugrights == 0) continue;
+            const ugrpsplit = ugrp._id.split('/');
+            files.filetree.f[ugrp._id] = { t: 5, n: ugrp.name, f: {} };
+            if (ugrights < 2) { files.filetree.f[ugrp._id].ro = true; }
+            files.filetree.f[ugrp._id].maxbytes = parent.getQuota(ugrp._id, domain);
+            try {
+                files.filetree.f[ugrp._id].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/ugrp-' + ugrpsplit[2]));
+            } catch (e) {
+                files.filetree.f[ugrp._id].f = {}; // Got an error, return empty folder. We will create the folder only when needed.
+            }
+        }
+
+        // Add the shared files of the domain, available to all its users. Most can only read them, ro tells the web page.
+        const sharedid = parent.getSharedFilesId(domain), shrights = parent.getSharedFileRights(user, sharedid, domain);
+        if (shrights > 0) {
+            files.filetree.f[sharedid] = { t: 6, n: ((typeof domain.sharedfilesname == 'string') && (domain.sharedfilesname != '')) ? domain.sharedfilesname : 'Shared Files', f: {} };
+            if (shrights < 2) { files.filetree.f[sharedid].ro = true; }
+            files.filetree.f[sharedid].maxbytes = parent.getQuota(sharedid, domain);
+            try {
+                files.filetree.f[sharedid].f = readFilesRec(parent.path.join(parent.filespath, domainx + '/shared-all'));
+            } catch (e) {
+                files.filetree.f[sharedid].f = {}; // Got an error, return empty folder. We will create the folder only when needed.
             }
         }
 

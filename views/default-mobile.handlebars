@@ -293,6 +293,76 @@
             margin-top: 1px;
         }
 
+        .fileIcon7 {
+            background: url(images/group-256.png) center / 16px 16px no-repeat;
+            height: 16px;
+            width: 16px;
+            cursor: pointer;
+            border: none;
+            float: left;
+            margin-top: 1px;
+        }
+
+        .fileIcon8 {
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M.5 3.5h5l1.5 1.5h8.5v9H.5z' fill='%23f0cd66' stroke='%23b8932a'/%3E%3Ccircle cx='8' cy='8.4' r='1.5' fill='%232f7fd0'/%3E%3Ccircle cx='4.6' cy='9.2' r='1.2' fill='%233aa36a'/%3E%3Ccircle cx='11.4' cy='9.2' r='1.2' fill='%233aa36a'/%3E%3Cpath d='M5.3 13.5c0-1.9 1.2-2.9 2.7-2.9s2.7 1 2.7 2.9z' fill='%232f7fd0'/%3E%3Cpath d='M2.4 13.5c0-1.5.9-2.3 2.2-2.3.6 0 1 .1 1.4.4-.6.5-.9 1.1-.9 1.9zM13.6 13.5c0-1.5-.9-2.3-2.2-2.3-.6 0-1 .1-1.4.4.6.5.9 1.1.9 1.9z' fill='%233aa36a'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+            height: 16px;
+            width: 16px;
+            cursor: pointer;
+            border: none;
+            float: left;
+            margin-top: 1px;
+        }
+
+        .p5section {
+            clear: both;
+            margin: 10px 0 4px 0;
+            padding: 0 0 2px 2px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            opacity: 0.65;
+            border-bottom: 1px solid rgba(128, 128, 128, 0.35);
+        }
+
+        /* Background file transfers tray, always visible in the bottom right corner */
+        #xferTray {
+            display: none;
+            position: fixed;
+            right: 16px;
+            bottom: 16px;
+            width: 320px;
+            max-width: calc(100vw - 32px);
+            max-height: 50vh;
+            overflow-y: auto;
+            z-index: 20000;
+            background: #fff;
+            color: #222;
+            border: 1px solid #b8b8b8;
+            border-radius: 6px;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 13px;
+            text-align: left;
+        }
+        #xferTray .xferHead { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; font-weight: bold; }
+        #xferTray .xferItem { padding: 6px 10px 8px 10px; border-top: 1px solid rgba(128, 128, 128, 0.3); }
+        #xferTray .xferRow { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        #xferTray .xferName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #xferTray .xferBtn { color: inherit; text-decoration: none; opacity: 0.6; padding: 0 2px; }
+        #xferTray .xferBtn:hover { opacity: 1; }
+        #xferTray .xferBar { height: 6px; margin: 5px 0 3px 0; background: rgba(128, 128, 128, 0.25); border-radius: 3px; overflow: hidden; }
+        #xferTray .xferBar div { height: 100%; background: #2f7fd0; border-radius: 3px; transition: width 0.2s; }
+        #xferTray .xferState1 .xferBar div { background: #3aa36a; }
+        #xferTray .xferState2 .xferBar div { background: #d04040; width: 100% !important; }
+        #xferTray .xferState3 .xferBar div { background: #999; }
+        #xferTray .xferState2 .xferStatus { color: #d04040; }
+        #xferTray .xferStatus { font-size: 11px; opacity: 0.75; }
+        #xferTray .xferDir { font-weight: bold; opacity: 0.7; }
+        #xferTray .xferWhere { font-size: 11px; opacity: 0.75; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .night #xferTray, [data-bs-theme=dark] #xferTray { background: #2b2b2b; color: #eee; border-color: #555; }
+        @media (max-width: 600px) { #xferTray { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; } }
+
         .filelist {
             -moz-user-select: none;
             -khtml-user-select: none;
@@ -779,6 +849,7 @@
                         <div style="margin:4px">
                             <span style="width:20px;display:inline-block;text-align:center;cursor:pointer;font-size:16px" onclick=clearSearchInput()><b>X</b></span>
                             <input id=SearchInput autocomplete=off type=search placeholder=Filter onchange=onDeviceSearchChanged(event) onclick=onDeviceSearchChanged(event) onkeyup=onDeviceSearchChanged(event) style="padding:2px;margin:0;height:20px;background-color:#FFF" />&nbsp;
+                            <span id="p2searchcountspan" style="display:none;vertical-align:middle;font-size:12px"><span id="p2searchcount">0 / 0</span></span>
                             <label class=noselect><input type=checkbox id=RealNameCheckBox onclick=onRealNameCheckBox() />OS Name</label>
                             <label class=noselect><input type=checkbox id=OnlineCheckBox onclick=onOnlineCheckBox(event) />Online</label>
                         </div>
@@ -1024,6 +1095,17 @@
                                     <!--<input type="button" id="DeskSpecialKeys" value="Keys" onkeypress="return false" onkeydown="return false" onclick="sendSpecialKeys()" style="height:28px">-->
                                     <input type="button" id="DeskScreens" value="Screens" onkeypress="return false" onkeydown="return false" onclick="deskSelectScreens()" style="display:none;height:28px">
                                     <label><span id="DeskControlSpan" style="display:none"><input id="DeskControl" type="checkbox" onkeypress="return false" onkeydown="return false">Input</span></label>
+                                    <span id="DeskAndroidNavigation" style="display:none">
+                                        <input type="button" style="height:28px" value="Back" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(27)" />
+                                        <input type="button" style="height:28px" value="Home" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(36)" />
+                                        <input type="button" style="height:28px" value="Recents" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(93)" />
+                                        <input type="button" style="height:28px" value="Apps" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(200)" />
+                                        <input type="button" style="height:28px" value="Notifications" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(201)" />
+                                        <input type="button" style="height:28px" value="Quick settings" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(202)" />
+                                        <input type="button" style="height:28px" value="Lock screen" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(203)" />
+                                        <input type="button" style="height:28px" value="Power menu" onkeypress="return false" onkeydown="return false" onclick="sendAndroidNavigationKey(204)" />
+                                        <input type="button" style="height:28px" value="Type" onclick="showAndroidTextDialog()" />
+                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -1414,7 +1496,7 @@
         var webrtcconfiguration = '{{{webrtcconfig}}}';
         if (webrtcconfiguration == '') { webrtcconfiguration = null; } else { try { webrtcconfiguration = JSON.parse(decodeURIComponent(webrtcconfiguration)); } catch (ex) { console.log('Invalid WebRTC config: "' + webrtcconfiguration + '".'); webrtcconfiguration = null; } }
         var StatusStrs = ["Disconnected", "Connecting...", "Setup...", "Connected", "Intel&reg; AMT Connected"];
-        var agentsStr = ["Unknown", "Windows 32bit console", "Windows 64bit console", "Windows 32bit service", "Windows 64bit service", "Linux 32bit", "Linux 64bit", "MIPS", "XENx86", "Android", "Linux ARM", "macOS x86-32bit", "Android x86", "PogoPlug ARM", "Android", "Linux Poky x86-32bit", "macOS x86-64bit", "ChromeOS", "Linux Poky x86-64bit", "Linux NoKVM x86-32bit", "Linux NoKVM x86-64bit", "Windows MinCore console", "Windows MinCore service", "NodeJS", "ARM-Linaro", "ARMv6l / ARMv7l", "ARMv8 64bit", "ARMv6l / ARMv7l / NoKVM", "MIPS24KC (OpenWRT)", "Apple Silicon", "FreeBSD x86-64", "Unknown", "Linux ARM 64 bit", "Alpine Linux x86 64 Bit (MUSL)", "Assistant (Windows)", "Armada370 - ARM32/HF (libc/2.26)", "OpenWRT x86-64", "OpenBSD x86-64", "Unknown", "Unknown", "MIPSEL24KC (OpenWRT)", "ARMADA/CORTEX-A53/MUSL (OpenWRT)", "Windows ARM 64bit console", "Windows ARM 64bit service", "ARMVIRT32 (OpenWRT)", "RISC-V x86-64"];
+        var agentsStr = ["Unknown", "Windows 32bit console", "Windows 64bit console", "Windows 32bit service", "Windows 64bit service", "Linux 32bit", "Linux 64bit", "MIPS", "XENx86", "Android", "Linux ARM", "macOS x86-32bit", "Android x86", "PogoPlug ARM", "Android", "Linux Poky x86-32bit", "macOS x86-64bit", "ChromeOS", "Linux Poky x86-64bit", "Linux NoKVM x86-32bit", "Linux NoKVM x86-64bit", "Windows MinCore console", "Windows MinCore service", "NodeJS", "ARM-Linaro", "ARMv6l / ARMv7l", "ARMv8 64bit", "ARMv6l / ARMv7l / NoKVM", "MIPS24KC (OpenWRT)", "Apple Silicon", "FreeBSD x86-64", "Unknown", "Linux ARM 64 bit", "Alpine Linux x86 64 Bit (MUSL)", "Assistant (Windows)", "Armada370 - ARM32/HF (libc/2.26)", "OpenWRT x86-64", "OpenBSD x86-64", "Unknown", "Unknown", "MIPSEL24KC (OpenWRT)", "ARMADA/CORTEX-A53/MUSL (OpenWRT)", "Windows ARM 64bit console", "Windows ARM 64bit service", "ARMVIRT32 (OpenWRT)", "RISC-V x86-64", "Apple iOS"];
         var domainStates = ["None", "Azure AD", "On-Premises AD", "Hybrid AD", "Microsoft Account"];
         var files;
         var terminal;
@@ -1496,10 +1578,7 @@
             QV('setDarkModeLink', (features2 & 0x00300000) == 0);
 
             // Set the user's desktop shortcut keys
-            deskKeyboardShortcuts = [];
-            var deskKeyboardShortcutsStr = getstore('deskKeyShortcuts', '0x0A002E,0x100000,0x100028,0x100026,0x10004C,0x10004D,0x11004D,0x100052,0x020073,0x080057,0x020009,0x100025,0x100027').split(',');
-            for (var i in deskKeyboardShortcutsStr) { deskKeyboardShortcuts.push(parseInt(deskKeyboardShortcutsStr[i])); }
-            updateDeskShortcutKeys();
+            loadDeskShortcutKeys(null);
             updateTermShortcutKeys();
         }
 
@@ -1517,6 +1596,7 @@
         function onStateChanged(server, state, prevState, errorCode) {
             if (state == 0) {
                 // Control web socket disconnected
+                xferStopAll(); // Logged out or the session ended
                 setDialogMode(0); // Close any dialog boxes if present
                 go(0); // Go to disconnection panel
                 deleteAllNotifications(); // Close and clear notifications if present
@@ -1598,6 +1678,7 @@
         function checkIdleSessionTimeout() {
             var delta = (Date.now() - sessionActivity);
             if (delta > serverinfo.timeout) {
+                xferStopAll(); // Drop the file transfers
                 if (desktop != null) { // Disconnect remote desktop
                     desktop.Stop();
                     desktopNode = desktop = null;
@@ -1648,6 +1729,8 @@
                     QH('p3userName', userinfo.name);
                     //updateSiteAdmin();
                     if (serverinfo != null) updateSelf();
+                    // The server only accepts account security commands until a second factor is set up, so start there
+                    if ((features & 0x00040000) && !((userinfo.otpsecret == 1) || (userinfo.otphkeys > 0) || (userinfo.otpkeys > 0) || (userinfo.otpduo > 0) || (userinfo.otpdev > 0) || ((features & 0x00800000) && (userinfo.otpekey == 1))) && (xxcurrentView != 3)) { go(3); setDialogMode(2, "Account Security", 1, null, "Unable to access this feature until two-factor authentication is enabled. This is required for extra security. Go to the \"My Account\" and look at the \"Account Security\" section."); }
                     break;
                 }
                 case 'users': {
@@ -1949,11 +2032,8 @@
                                 if (currentNode) { refreshDevice(currentNode._id); }
 
                                 // Set the user's desktop shortcut keys
-                                if (webstate.deskKeyShortcuts != null) {
-                                    deskKeyboardShortcuts = [];
-                                    var deskKeyboardShortcutsStr = webstate.deskKeyShortcuts.split(',');
-                                    for (var i in deskKeyboardShortcutsStr) { deskKeyboardShortcuts.push(parseInt(deskKeyboardShortcutsStr[i])); }
-                                    updateDeskShortcutKeys();
+                                if ((webstate.deskKeyShortcuts != null) || (webstate.deskKeyShortcutsMac != null)) {
+                                    loadDeskShortcutKeys(webstate);
                                 }
                             }
                             break;
@@ -1994,9 +2074,11 @@
                             // Group update, refresh all our device groups and nodes. TODO: Optimize this to only do this when needed.
                             meshserver.send({ action: 'meshes' });
                             meshserver.send({ action: 'nodes', skip: (devicePagingState == null) ? 0 : devicePagingState.skip });
+                            if ((userinfo.siteadmin & 8) != 0) { meshserver.send({ action: 'files' }); } // Our user group folders in My Files may have changed
                             break;
                         }
                         case 'deleteusergroup': {
+                            if ((userinfo.siteadmin & 8) != 0) { meshserver.send({ action: 'files' }); } // Remove the folder of this user group from My Files
                             // User group removed
                             if ((usergroups != null) && (usergroups[message.event.ugrpid] != null)) {
                                 delete usergroups[message.event.ugrpid];
@@ -2133,6 +2215,7 @@
                                 node.wifiloc = message.event.node.wifiloc;
                                 node.gpsloc = message.event.node.gpsloc;
                                 node.tags = message.event.node.tags;
+                                node.tagcolors = message.event.node.tagcolors;
                                 node.ssh = message.event.node.ssh;
                                 node.rdp = message.event.node.rdp;
                                 node.userloc = message.event.node.userloc;
@@ -2170,6 +2253,7 @@
                                 if (message.event.node.wsc != null) { node.wsc = message.event.node.wsc; }
                                 if (message.event.node.pr != null) { node.pr = message.event.node.pr; }
                                 if (message.event.node.defender != null) { node.defender = message.event.node.defender; }
+                                if (message.event.node.winact != null) { node.winact = message.event.node.winact; }
                                 node.namel = node.name.toLowerCase();
                                 if (node.rname) { node.rnamel = node.rname.toLowerCase(); } else { node.rnamel = node.namel; }
                                 if (message.event.node.icon) { node.icon = message.event.node.icon; }
@@ -2235,7 +2319,7 @@
                                 node.pwr = message.event.pwr;
 
                                 // Clear sesssion information if needed
-                                if ((node.conn & 1) == 0) { delete node.sessions; }
+                                if ((node.conn & 1) == 0) { delete node.sessions; delete node.sessionNames; }
 
                                 refreshDevice(node._id);
                                 updateDeviceViewDevice(node);
@@ -2274,6 +2358,7 @@
                                 for (var i in node.sessions) { if (Object.keys(node.sessions[i]).length == 0) { delete node.sessions[i]; } }
                                 if (Object.keys(node.sessions).length == 0) { delete node.sessions; }
                             }
+                            if ((node.sessions != null) && (message.event.sessionNames != null)) { node.sessionNames = message.event.sessionNames; } else { delete node.sessionNames; }
 
                             refreshDevice(message.event.nodeid);
                             updateDeviceViewDevice(node);
@@ -2514,7 +2599,7 @@
             var x;
             if (userinfo.phone != null) {
                 x = '<table style=width:100%><tr><td style=width:56px><img src="images/phone80.png" style=padding:8px>';
-                x += '<td style=text-align:center><div style=padding:6px>' + "Verified phone number" + '</div><div style=font-size:20px>' + userinfo.phone + '</div>';
+                x += '<td style=text-align:center><div style=padding:6px>' + "Verified phone number" + '</div><div style=font-size:20px>' + EscapeHtml(userinfo.phone) + '</div>';
                 x += '<div style=margin:10px><label><input id=d2delPhone type=checkbox onclick=account_managePhoneRemoveValidate() />' + "Remove phone number" + '</label></div>';
                 setDialogMode(2, "Phone Notifications", 3, account_managePhoneRemove, x);
                 account_managePhoneRemoveValidate();
@@ -2573,10 +2658,13 @@
         }
 
         function account_showLocalizationSettingsEx() {
-            // Set user language
-            var lang = Q('d2langselect').value;
-            if ((lang == '*') && (userinfo.lang == null)) { lang = userinfo.lang; }
-            if (lang != userinfo.lang) { meshserver.send({ action: 'changelang', lang: lang }); }
+            // Set user language, the dropdown only exists when the server has translated pages
+            var langSelect = Q('d2langselect');
+            if (langSelect != null) {
+                var lang = langSelect.value;
+                if ((lang == '*') && (userinfo.lang == null)) { lang = userinfo.lang; }
+                if (lang != userinfo.lang) { meshserver.send({ action: 'changelang', lang: lang }); }
+            }
 
             // Set date localization
             var n = getstore('loctag', 0);
@@ -2873,7 +2961,7 @@
                 var h = '';
                 if (f.t != 3) {
                     var title = '';
-                    h = '<div class=filelist file=999><span style=float:right title="' + title + '"></span><span title="' + shortname + '"><div class=fileIcon' + f.t + ' onclick=d3folderset("' + encodeURIComponentEx(f.nx) + '")></div>&nbsp;<a href=# style=cursor:pointer onclick=\'return d3folderset("' + encodeURIComponentEx(f.nx) + '")\'>' + shortname + '</a></span></div>';
+                    h = '<div class=filelist file=999><span style=float:right title="' + title + '"></span><span title="' + shortname + '"><div class=fileIcon' + p5folderIcon(f) + ' onclick=d3folderset("' + encodeURIComponentEx(f.nx) + '")></div>&nbsp;<a href=# style=cursor:pointer onclick=\'return d3folderset("' + encodeURIComponentEx(f.nx) + '")\'>' + shortname + '</a></span></div>';
                 } else {
                     var link = shortname;
                     //if (f.s > 0) { link = "<a rel=\"noreferrer noopener\" target=\"_blank\" href=\"downloadfile.ashx?link=" + encodeURIComponentEx(filetreelinkpath + '/' + f.nx) + "\">" + shortname + "</a>"; }
@@ -2917,7 +3005,7 @@
         function updateFiles() {
             QV('MainMenuMyFiles', ((features & 8) == 0));
             if ((features & 8) != 0) return; // If running on a server without files, exit now.
-            var html1 = '', html2 = '', displayPath = '<a style=cursor:pointer;color:black onclick=p5folderup(0)>' + "Root" + '</a>', fullPath = 'Root', publicPath, filetreex = filetree, folderdepth = 1;
+            var html1 = '', html2 = '', htmlMeshes = '', htmlGroups = '', htmlShared = '', displayPath = '<a style=cursor:pointer;color:black onclick=p5folderup(0)>' + "Root" + '</a>', fullPath = 'Root', publicPath, filetreex = filetree, folderdepth = 1;
 
             // Navigate to path location, build the paths at the same time
             var filetreelocation2 = [], oldlinkpath = filetreelinkpath, checkedBoxes = [], checkboxes = document.getElementsByName('fc');
@@ -2937,7 +3025,7 @@
                         if (filetreelinkpath != '') { filetreelinkpath += '/' + filetreelocation[i]; if (folderdepth > 2) { publicPath += '/' + filetreelocation[i]; } }
                     }
                     filetreex = filetreex.f[filetreelocation[i]];
-                    displayPath += ' / <a style=cursor:pointer;color:black onclick=p5folderup(' + folderdepth + ')>' + EscapeHtml(filetreex.n != null ? filetreex.n : filetreelocation[i]) + '</a>';
+                    displayPath += ' / <a style=cursor:pointer;color:black onclick=p5folderup(' + folderdepth + ')>' + EscapeHtml(filetreex.n != null ? filetreex.n : filetreelocation[i]) + '</a>' + (filetreex.ro ? (' (' + "read only" + ')') : '');
                     folderdepth++;
                 } else {
                     break;
@@ -2966,9 +3054,9 @@
                 if (f.s != null) { fsize = getFileSizeStr(f.s); }
 
                 var h = '';
-                if (f.t < 3 || f.t == 4) {
-                    var right = (f.t == 1 || f.t == 4) ? p5getQuotabar(f) : '';
-                    h = '<div class=filelist file=999><input file=999 style=float:left name=fc class=fcb type=checkbox onchange=p5setActions() value=\'' + EscapeHtml(name) + '\'>&nbsp;<span style=float:right;padding-right:4px>' + right + '</span><span title="' + shortname + '"><div class=fileIcon' + f.t + '></div><a style=cursor:pointer onclick=p5folderset("' + encodeURIComponent(f.nx) + '")>' + shortname + '</a></span></div>';
+                if (f.t < 3 || f.t == 4 || f.t == 5 || f.t == 6) { // 5 is the files of a user group, 6 the shared files of all users
+                    var right = (f.t == 1 || f.t == 4 || f.t == 5 || f.t == 6) ? p5getQuotabar(f) : '';
+                    h = '<div class=filelist file=999><input file=999 style=float:left name=fc class=fcb type=checkbox onchange=p5setActions() value=\'' + EscapeHtml(name) + '\'>&nbsp;<span style=float:right;padding-right:4px>' + right + '</span><span title="' + shortname + '"><div class=fileIcon' + p5folderIcon(f) + '></div><a style=cursor:pointer onclick=p5folderset("' + encodeURIComponent(f.nx) + '")>' + shortname + (f.ro ? (' (' + "read only" + ')') : '') + '</a></span></div>';
                 } else {
                     var link = shortname;
                     var publiclink = '';
@@ -2977,13 +3065,14 @@
                     h = '<div class=filelist file=3><input file=3 style=float:left name=fc class=fcb type=checkbox onchange=p5setActions() value=\'' + EscapeHtml(f.nx) + '\'>&nbsp;<span style=float:right;padding-right:4px>' + EscapeHtml(fsize) + '</span><span title="' + shortname + '"><div class=fileIcon' + f.t + '></div>' + link + '</span></div>';
                 }
 
-                if (f.t < 3) { html1 += h; } else { html2 += h; }
+                if (filetreelocation.length == 0) { if (f.t == 4) { htmlMeshes += h; } else if (f.t == 5) { htmlGroups += h; } else if (f.t == 6) { htmlShared += h; } else { html1 += h; } } // At the root: My Files, the shared files, then device groups and user groups each in their own section
+                else if (f.t < 3) { html1 += h; } else { html2 += h; }
             }
 
             //if (f.parent == null) {  }
             QH('p5rightOfButtons', p5getQuotabar(filetreex));
 
-            QH('p5files', html1 + html2);
+            QH('p5files', html1 + htmlShared + html2 + p5section("Device Groups", htmlMeshes) + p5section("User Groups", htmlGroups));
             QH('p5currentpath', displayPath);
             QE('p5FolderUp', filetreelocation.length != 0);
             QV('p5PublicShare', publicfolder);
@@ -3016,15 +3105,15 @@
         }
 
         function p5getQuotabar(f) {
-            while (f.t > 1 && f.t != 4) { f = f.parent; }
-            if ((f.t != 1 && f.t != 4) || (f.maxbytes == null)) return '';
+            while (f.t > 1 && f.t != 4 && f.t != 5 && f.t != 6) { f = f.parent; }
+            if ((f.t != 1 && f.t != 4 && f.t != 5) || (f.maxbytes == null)) return '';
             return getNiceSize(f.maxbytes - f.s) + ' <progress style=height:10px;width:100px value=' + f.s + ' max=' + f.maxbytes + ' />';
         }
 
         function p5showPublicLink(u) { setDialogMode(2, "Public Link", 1, null, '<input type=text style=width:100% value="' + u + '" readonly />'); }
 
         var sortorder;
-        function p5sort_filename(a, b) { if (a.ln > b.ln) return (1 * sortorder); if (a.ln < b.ln) return (-1 * sortorder); return 0; }
+        function p5sort_filename(a, b) { return a.ln.localeCompare(b.ln, undefined, { numeric: true }) * sortorder; } // Numbers in names sort by value: 2 before 10
         function p5sort_timestamp(a, b) { if (a.d > b.d) return (1 * sortorder); if (a.d < b.d) return (-1 * sortorder); return 0; }
         function p5sort_bysize(a, b) { if (a.s == b.s) return p5sort_filename(a, b); return (((a.s - b.s)) * sortorder); }
 
@@ -3039,17 +3128,23 @@
             return r;
         }
 
+        // Members of a user group can only read its files, the server marks those ro.
+        function p5folderIcon(f) { return (f.t == 5) ? 7 : ((f.t == 6) ? 8 : f.t); } // User group files (type 5) have the user group icon, shared files (type 6) the shared folder icon
+        function p5section(title, html) { return (html == '') ? '' : ('<div class=p5section>' + EscapeHtml(title) + '</div>' + html); }
+        function p5readOnly() { if ((filetreelocation.length == 0) || (filetree.f == null)) return false; var r = filetree.f[filetreelocation[0]]; return (r != null) && (r.ro == true); }
+
         function p5setActions() {
             var cc = getFileSelCount(), tc = getFileCount(), sfc = getFileSelCount(false); // In order: number of entires selected, number of total entries, number of selected entires that are files (not folders)
-            QE('p5DeleteFileButton', (cc > 0) && (filetreelocation.length > 0));
-            QE('p5NewFolderButton', filetreelocation.length > 0);
-            QE('p5UploadButton', filetreelocation.length > 0);
-            QE('p5RenameFileButton', (cc == 1) && (filetreelocation.length > 0));
+            var ro = p5readOnly();
+            QE('p5DeleteFileButton', !ro && (cc > 0) && (filetreelocation.length > 0));
+            QE('p5NewFolderButton', !ro && (filetreelocation.length > 0));
+            QE('p5UploadButton', !ro && (filetreelocation.length > 0));
+            QE('p5RenameFileButton', !ro && (cc == 1) && (filetreelocation.length > 0));
             QE('p5SelectAllButton', tc > 0);
             Q('p5SelectAllButton').value = (cc > 0 ? "None" : "All");
-            QE('p5CutButton', (sfc > 0) && (cc == sfc));
+            QE('p5CutButton', !ro && (sfc > 0) && (cc == sfc));
             QE('p5CopyButton', (sfc > 0) && (cc == sfc));
-            QE('p5PasteButton', (p5clipboard != null) && (p5clipboard.length > 0) && (filetreelocation.length > 0));
+            QE('p5PasteButton', !ro && (p5clipboard != null) && (p5clipboard.length > 0) && (filetreelocation.length > 0));
         }
 
         function getFileSelCount(includeDirs) { var cc = 0, checkboxes = document.getElementsByName('fc'); for (var i = 0; i < checkboxes.length; i++) { if ((checkboxes[i].checked) && ((includeDirs != false) || (checkboxes[i].attributes.file.value == '3'))) cc++; } return cc; }
@@ -3068,8 +3163,109 @@
         function p5renamefileEx(b, t) { t.newname = Q('p5renameinput').value; meshserver.send(t); }
         function p5fileNameCheck(e) { var x = isFilenameValid(Q('p5renameinput').value); QE('idx_dlgOkButton', x); if ((x == true) && (e && e.keyCode == 13)) { dialogclose(1); } }
         var isFilenameValid = (function () { var x1 = /^[^\\/:\*\?"<>\|]+$/, x2 = /^\./, x3 = /^(nul|prn|con|lpt[0-9]|com[0-9])(\.|$)/i; return function isFilenameValid(fname) { return x1.test(fname) && !x2.test(fname) && !x3.test(fname) && (fname[0] != '.'); } })();
+        //
+        // Background file transfers. Uploads and downloads run in the background while the user keeps working, and a small
+        // tray in the bottom right corner shows their progress on every screen.
+        // xferUpload() uploads to the server files. Other transfers use xferAdd(), xferProgress() and xferEnd().
+        //
+        var xferList = [], xferNextId = 1, xferCollapsed = false, xferRenderTimer = null;
+
+        // Add a transfer to the tray. o: { name, title, total, dir: 'up' or 'down', device, cancel: function }. Returns the transfer.
+        function xferAdd(o) {
+            var t = { id: xferNextId++, name: o.name, title: (o.title != null) ? o.title : o.name, total: o.total || 0, sent: 0, state: 0, start: Date.now(), dir: o.dir || 'up', device: o.device || null, cancel: o.cancel || null, server: (o.server == true) }; // state: 0 running, 1 done, 2 failed, 3 cancelled
+            xferList.push(t);
+            xferUpdate(true);
+            return t;
+        }
+        function xferProgress(t, sent) { if ((t == null) || (t.state != 0)) return; if (t.waiting) { t.waiting = false; t.start = Date.now(); } t.sent = sent; xferUpdate(false); }
+        function xferEnd(t, state) { if ((t == null) || (t.state != 0)) return; t.state = state; if (state == 1) { t.sent = t.total; } xferFinished(t); }
+
+        // Upload files to the server files. link is the encoded server path, as used by uploadfile.ashx.
+        function xferUpload(files, link) {
+            if ((files == null) || (files.length == 0) || (window.FormData == null)) return false;
+            var fd = new FormData(), total = 0, names = [];
+            fd.append('link', link);
+            for (var i = 0; i < files.length; i++) { if (files[i].size > 0) { fd.append('files', files[i], files[i].name); total += files[i].size; names.push(files[i].name); } }
+            if (names.length == 0) return false;
+            var xhr = new XMLHttpRequest();
+            var t = xferAdd({ name: (names.length == 1) ? names[0] : format("{0} files", names.length), title: names.join(', '), total: total, dir: 'up', server: true, cancel: function () { xhr.abort(); } });
+            xhr.open('POST', 'uploadfile.ashx');
+            xhr.upload.onprogress = function (e) { if (e.lengthComputable) { t.total = e.total; xferProgress(t, e.loaded); } };
+            xhr.onload = function () { xferEnd(t, ((xhr.status >= 200) && (xhr.status < 300)) ? 1 : 2); };
+            xhr.onerror = function () { xferEnd(t, 2); };
+            xhr.onabort = function () { xferEnd(t, 3); };
+            xhr.send(fd);
+            return true;
+        }
+
+        function xferFinished(t) {
+            t.cancel = null;
+            t.end = Date.now();
+            xferUpdate(true);
+            if (t.server && (typeof p5refreshFiles == 'function')) { p5refreshFiles(); }
+            if (t.state != 2) { setTimeout(function () { xferRemove(t.id); }, 5000); } // Done and cancelled transfers go away on their own, failed ones stay until dismissed
+        }
+
+        function xferCancel(id) { for (var i in xferList) { var t = xferList[i]; if ((t.id == id) && (t.state == 0) && (t.cancel != null)) { var f = t.cancel; t.cancel = null; f(); if (t.state == 0) { xferEnd(t, 3); } } } return false; }
+        function xferRemove(id) { for (var i = 0; i < xferList.length; i++) { if ((xferList[i].id == id) && (xferList[i].state != 0)) { xferList.splice(i, 1); break; } } xferUpdate(true); return false; }
+        function xferToggle() { xferCollapsed = !xferCollapsed; xferUpdate(true); return false; }
+        function xferSize(b) { if (b < 1024) return b + ' B'; if (b < 1048576) return (b / 1024).toFixed(1) + ' KB'; if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB'; return (b / 1073741824).toFixed(2) + ' GB'; }
+        function xferActive() { var c = 0; for (var i in xferList) { if (xferList[i].state == 0) { c++; } } return c; }
+        function xferFailed() { var c = 0; for (var i in xferList) { if (xferList[i].state == 2) { c++; } } return c; }
+
+        // Draw the tray. Progress events come often, so they redraw at most 5 times a second.
+        function xferUpdate(now) {
+            if (now !== true) { if (xferRenderTimer == null) { xferRenderTimer = setTimeout(function () { xferRenderTimer = null; xferUpdate(true); }, 200); } return; }
+            var tray = Q('xferTray');
+            if (tray == null) { tray = document.createElement('div'); tray.id = 'xferTray'; tray.setAttribute('role', 'status'); document.body.appendChild(tray); }
+            if (xferList.length == 0) { tray.style.display = 'none'; return; }
+            var active = xferActive(), sent = 0, total = 0, x = '';
+            for (var i in xferList) { var t = xferList[i]; if (t.state == 0) { sent += t.sent; total += t.total; } }
+            var head = (active > 0) ? ((active == 1) ? "1 transfer in progress" : format("{0} transfers in progress", active)) + ((total > 0) ? (' - ' + Math.floor(sent * 100 / total) + '%') : '') : ((xferFailed() > 0) ? "Transfer failed" : "Transfers finished");
+            x += '<div class=xferHead><span>' + head + '</span><a href=# class=xferBtn onclick="return xferToggle()" title="' + (xferCollapsed ? "Show transfers" : "Hide transfers") + '">' + (xferCollapsed ? '&#9650;' : '&#9660;') + '</a></div>';
+            if (xferCollapsed == false) {
+                for (var i in xferList) {
+                    var t = xferList[i], pct = (t.total > 0) ? Math.min(100, Math.floor(t.sent * 100 / t.total)) : 0, status;
+                    if (t.state == 0) {
+                        if (t.waiting) { status = "Waiting..."; }
+                        else {
+                            var secs = (Date.now() - t.start) / 1000, speed = (secs > 0.5) ? (t.sent / secs) : 0;
+                            status = pct + '% - ' + xferSize(t.sent) + ' / ' + xferSize(t.total) + ((speed > 0) ? (' - ' + xferSize(speed) + '/s') : '');
+                        }
+                    } else if (t.state == 1) { status = "Done" + ' - ' + xferSize(t.total); }
+                    else if (t.state == 2) { status = (t.dir == 'down') ? "Download failed" : "Upload failed"; }
+                    else { status = "Cancelled"; }
+                    var where = (t.dir == 'down') ? ((t.device != null) ? format("From {0}", t.device) : "Download") : ((t.device != null) ? format("To {0}", t.device) : "To server files");
+                    x += '<div class="xferItem xferState' + t.state + '"><div class=xferRow><span class=xferName title="' + EscapeHtml(t.title) + '"><span class=xferDir>' + ((t.dir == 'down') ? '&#8595;' : '&#8593;') + '</span> ' + EscapeHtml(t.name) + '</span>';
+                    if (t.state == 0) { x += '<a href=# class=xferBtn onclick="return xferCancel(' + t.id + ')" title="' + "Cancel" + '">&#10005;</a>'; } else { x += '<a href=# class=xferBtn onclick="return xferRemove(' + t.id + ')" title="' + "Dismiss" + '">&#10005;</a>'; }
+                    x += '</div><div class=xferWhere>' + where + ((t.detail && (t.state == 0)) ? (' - ' + EscapeHtml(t.detail)) : '') + '</div>';
+                    x += '<div class=xferBar><div style="width:' + ((t.state == 1) ? 100 : pct) + '%"></div></div><div class=xferStatus>' + status + '</div></div>';
+                }
+            }
+            tray.innerHTML = x;
+            tray.style.display = 'block';
+        }
+
+        // Drop every file transfer, running or waiting: the user logs out or the session times out.
+        // Cancelled first, so leaving the page does not ask to keep them.
+        function xferStopAll() {
+            if ((typeof fileCommander != 'undefined') && (fileCommander != null) && fileCommander.stopAll) { fileCommander.stopAll(); }
+            var list = xferList.slice(); for (var i in list) { var t = list[i]; if ((t.state == 0) && (t.cancel != null)) { var f = t.cancel; t.cancel = null; try { f(); } catch (ex) { } } if (t.state == 0) { xferEnd(t, 3); } }
+            if (typeof p13stopAllFiles == 'function') { p13stopAllFiles(); }
+        }
+        // A click on a logout link drops the transfers first
+        document.addEventListener('click', function (e) {
+            var a = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
+            if (a == null) return;
+            var href = a.getAttribute('href');
+            if (/(^|\/)logout(\?|$)/.test(href) || ((typeof logoutControls == 'object') && logoutControls && (logoutControls.logoutUrl != null) && (href == logoutControls.logoutUrl))) { xferStopAll(); }
+        }, true);
+
+        // Warn before leaving the page while transfers are still running, leaving would stop them
+        window.addEventListener('beforeunload', function (e) { if (xferActive() > 0) { e.preventDefault(); e.returnValue = ''; } });
+
         function p5uploadFile() { setDialogMode(2, "Upload File", 3, p5uploadFileEx, '<form method=post enctype=multipart/form-data action=uploadfile.ashx target=fileUploadFrame><input type=text name=link style=display:none id=p5uploadpath value="' + encodeURIComponent(filetreelinkpath) + '" /><input type=file name=files id=p5uploadinput style=width:100% multiple=multiple onchange="updateUploadDialogOk(\'p5uploadinput\')" /><input type=hidden name=authCookie value=' + authCookie + ' /><input type=submit id=p5loginSubmit style=display:none /></form>'); updateUploadDialogOk('p5uploadinput'); }
-        function p5uploadFileEx() { Q('p5loginSubmit').click(); }
+        function p5uploadFileEx() { if (xferUpload(Q('p5uploadinput').files, Q('p5uploadpath').value) == false) { Q('p5loginSubmit').click(); } } // Upload in the background with progress, the old form post if the browser can't
         function updateUploadDialogOk(x) { QE('idx_dlgOkButton', Q(x).value != ''); }
 
         var p5clipboard = null, p5clipboardFolder = null, p5clipboardCut = 0;
@@ -3209,7 +3405,7 @@
                 for (var d in nodes) { if ((nodes[d].ip != null) && (nodes[d].ip.indexOf(ipSearch) >= 0)) { r.push(d); } }
             } else if (groupSearch != null) {
                 // Group filter
-                for (var d in nodes) { if (meshes[nodes[d].meshid].name.toLowerCase().indexOf(groupSearch) >= 0) { r.push(d); } }
+                for (var d in nodes) { if (meshes[nodes[d].meshid] && (meshes[nodes[d].meshid].name.toLowerCase().indexOf(groupSearch) >= 0)) { r.push(d); } }
             } else if (tagSearch != null) {
                 // Tag filter
                 for (var d in nodes) {
@@ -3251,20 +3447,20 @@
                     for (var d in nodes) {
                         if (features2 & 0x00008000) {
                             if(features2 & 0x10000000){
-                                if ((rx.test(nodes[d].name.toLowerCase())) || (rx.test(meshes[nodes[d].meshid].name.toLowerCase())) || ((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase()))) { r.push(d); }
+                                if ((rx.test(nodes[d].name.toLowerCase())) || (meshes[nodes[d].meshid] && rx.test(meshes[nodes[d].meshid].name.toLowerCase())) || ((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase()))) { r.push(d); }
                             }else {
                                 if ((rx.test(nodes[d].name.toLowerCase())) || ((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase()))) { r.push(d); }
                             }
                         } else {
                             if(features2 & 0x10000000){
                                 if (showRealNames) {
-                                    if ((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase()) || (rx.test(meshes[nodes[d].meshid].name.toLowerCase()))) { r.push(d); }
+                                    if (((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase())) || ((deviceServerFilter != '') && rx.test(nodes[d].name.toLowerCase())) || (meshes[nodes[d].meshid] && rx.test(meshes[nodes[d].meshid].name.toLowerCase()))) { r.push(d); }
                                 } else {
-                                    if (rx.test(nodes[d].name.toLowerCase()) || (rx.test(meshes[nodes[d].meshid].name.toLowerCase()))) { r.push(d); }
+                                    if (rx.test(nodes[d].name.toLowerCase()) || (meshes[nodes[d].meshid] && rx.test(meshes[nodes[d].meshid].name.toLowerCase()))) { r.push(d); }
                                 }
                             }else{
                                 if (showRealNames) {
-                                    if ((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase())) { r.push(d); }
+                                    if (((nodes[d].rnamel != null) && rx.test(nodes[d].rnamel.toLowerCase())) || ((deviceServerFilter != '') && rx.test(nodes[d].name.toLowerCase()))) { r.push(d); }
                                 } else {
                                     if (rx.test(nodes[d].name.toLowerCase())) { r.push(d); }
                                 }
@@ -3299,6 +3495,30 @@
             }, 400);
         }
 
+        // Search / filter counter for the mobile My Devices toolbar (issue #8469).
+        // Shows how many devices match the current search (shown / total). Only visible
+        // while a search text or the "Online" filter is active. Plain, old-school text.
+        function p2updateSearchCountBadge() {
+            if ((nodes == null) || (Q('SearchInput') == null)) return;
+            var totalCount = Object.keys(nodes).length;
+            var shownCount = 0;
+            for (var i in nodes) { if (nodes[i].v === true) { shownCount++; } }
+            var searchtext = (Q('SearchInput').value || '').trim();
+            var onlineOnly = (Q('OnlineCheckBox') != null) && (Q('OnlineCheckBox').checked);
+            if ((searchtext != '') || (onlineOnly)) {
+                if (shownCount == 0) {
+                    QH('p2searchcount', '0 / ' + totalCount);
+                    Q('p2searchcount').style.color = '#CC0000';
+                } else {
+                    QH('p2searchcount', shownCount + ' / ' + totalCount);
+                    Q('p2searchcount').style.color = '';
+                }
+                QV('p2searchcountspan', true);
+            } else {
+                QV('p2searchcountspan', false);
+            }
+        }
+
         function onSearchInputChanged() {
             updateDeviceServerFilter();
             var rawFull = Q('SearchInput').value.trim();
@@ -3325,6 +3545,9 @@
             // Check power state
             var onlineOnly = Q('OnlineCheckBox').checked;
             if (onlineOnly) { for (var d in nodes) { if ((nodes[d].conn == null) || (nodes[d].conn == 0)) { nodes[d].v = false; } } }
+
+            // Search / filter counter (issue #8469)
+            p2updateSearchCountBadge();
             mainUpdate(4);
         }
 
@@ -3692,7 +3915,7 @@
                         if (j.startsWith('user/')) {
                             var trash = '';
                             if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("kvm", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                            x += addHtmlValue4(getUserName(j), ((node.sessions.kvm[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.kvm[j]))) + trash);
+                            x += addHtmlValue4(getUserName(j, node), ((node.sessions.kvm[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.kvm[j]))) + trash);
                         } else if (j == 'busy') {
                             x += addHtmlValue2("Device is busy", ((node.sessions.kvm[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.kvm[j]))));
                         }
@@ -3702,42 +3925,42 @@
                     for (var j in node.sessions.multidesk) {
                         var trash = '';
                         if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("multidesk", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                        x += addHtmlValue4(getUserName(j), ((node.sessions.multidesk[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.multidesk[j]))) + trash);
+                        x += addHtmlValue4(getUserName(j, node), ((node.sessions.multidesk[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.multidesk[j]))) + trash);
                     }
                 } else if (i == 'terminal') {
                     x += '<u>' + "Terminal" + '</u>';
                     for (var j in node.sessions.terminal) {
                         var trash = '';
                         if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("terminal", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                        x += addHtmlValue4(getUserName(j), ((node.sessions.terminal[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.terminal[j]))) + trash);
+                        x += addHtmlValue4(getUserName(j, node), ((node.sessions.terminal[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.terminal[j]))) + trash);
                     }
                 } else if (i == 'files') {
                     x += '<u>' + "Files" + '</u>';
                     for (var j in node.sessions.files) {
                         var trash = '';
                         if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("files", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                        x += addHtmlValue4(getUserName(j), ((node.sessions.files[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.files[j]))) + trash);
+                        x += addHtmlValue4(getUserName(j, node), ((node.sessions.files[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.files[j]))) + trash);
                     }
                 } else if (i == 'registry') {
                     x += '<u>' + "Registry" + '</u>';
                     for (var j in node.sessions.registry) {
                         var trash = '';
                         if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("registry", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                        x += addHtmlValue4(getUserName(j), ((node.sessions.registry[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.registry[j]))) + trash);
+                        x += addHtmlValue4(getUserName(j, node), ((node.sessions.registry[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.registry[j]))) + trash);
                     }
                 } else if (i == 'tcp') {
                     x += '<u>' + "TCP Routing" + '</u>';
                     for (var j in node.sessions.tcp) {
                         var trash = '';
                         if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("tcp", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                        x += addHtmlValue4(getUserName(j), ((node.sessions.tcp[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.tcp[j]))) + trash);
+                        x += addHtmlValue4(getUserName(j, node), ((node.sessions.tcp[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.tcp[j]))) + trash);
                     }
                 } else if (i == 'udp') {
                     x += '<u>' + "UDP Routing" + '</u>';
                     for (var j in node.sessions.udp) {
                         var trash = '';
                         if ((j == userinfo._id) || (GetNodeRights(node) == 0xFFFFFFFF)) { trash = ' <a href=# onclick=\'return endDeviceSession("udp", "' + encodeURIComponentEx(node._id) + '", "' + encodeURIComponentEx(j) + '")\' title="' + "Disconnect this session" + '" style=cursor:pointer><img src=images/trash.png border=0 height=10 width=10></a>'; }
-                        x += addHtmlValue4(getUserName(j), ((node.sessions.udp[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.udp[j]))) + trash);
+                        x += addHtmlValue4(getUserName(j, node), ((node.sessions.udp[j] == 1) ? "1 session" : nobreak(format("{0} sessions", node.sessions.udp[j]))) + trash);
                     }
                 }
             }
@@ -3955,7 +4178,7 @@
                     var str = '';
                     if (node.agent.id <= agentsStr.length) { str = agentsStr[node.agent.id]; } else { str = agentsStr[0]; }
                     if (node.agent.ver != 0) { str += ' v' + node.agent.ver; }
-                    if (node.agent.id == 14) { str = node.agent.core; }
+                    if ((node.agent.id == 14 || node.agent.id == 46)) { str = node.agent.core; }
                     if ((node.agent.root === false) && ((node.conn & 1) != 0)) { str += ', ' + "Restricted"; }
                     x += addDeviceAttribute("Mesh Agent", EscapeHtml(str));
                 }
@@ -4056,7 +4279,7 @@
 
                 // Node tags
                 var groupingTags = '<i>' + "None" + '</i>';
-                if (node.tags != null) { groupingTags = ''; for (var i in node.tags) { groupingTags += '<span class=tagSpan>' + EscapeHtml(node.tags[i]) + '</span> '; } }
+                if (node.tags != null) { groupingTags = ''; for (var i in node.tags) { groupingTags += deviceTagHtml(node, node.tags[i]) + ' '; } }
                 if ((meshrights & 4) != 0) {
                     x += addDeviceAttribute("Tags", '<span onclick=showEditNodeValueDialog(3) style=cursor:pointer;color:black>' + groupingTags + '</span>');
                 } else {
@@ -4245,7 +4468,7 @@
             var x = "Select an operation to perform on this device." + '<br /><br />';
             var y = '<select id=d2deviceop style=float:right;width:170px onchange=deviceActionFunctionValidate()>';
             var z = '';
-            if ((currentNode.agent != null) && (currentNode.agent.id == 14)) {
+            if ((currentNode.agent != null) && ((currentNode.agent.id == 14 || currentNode.agent.id == 46))) {
                 if (((currentNode.conn & 1) != 0) && ((rights & 8) != 0)) {
                     count++;
                     y += '<option value=400>' + "Flash" + '</option>';
@@ -4540,6 +4763,18 @@
             return false;
         }
 
+        // A device tag, in the color auto tags gave it. node.tagcolors is a list of [tag, color] pairs (an object on older
+        // nodes). The server only stores #rrggbb values; checked again here.
+        function deviceTagHtml(node, tag) {
+            var c = null;
+            if (Array.isArray(node.tagcolors)) { for (var i in node.tagcolors) { if (Array.isArray(node.tagcolors[i]) && (node.tagcolors[i][0] === tag)) { c = node.tagcolors[i][1]; break; } } }
+            else if ((node.tagcolors != null) && (typeof node.tagcolors == 'object')) { c = node.tagcolors[tag]; }
+            if ((typeof c != 'string') || !/^#[0-9a-f]{6}$/i.test(c)) { return '<span class=tagSpan>' + EscapeHtml(tag) + '</span>'; }
+            var r = parseInt(c.substring(1, 3), 16), g = parseInt(c.substring(3, 5), 16), b = parseInt(c.substring(5, 7), 16);
+            var fg = ((((r * 299) + (g * 587) + (b * 114)) / 1000) > 140) ? 'black' : 'white';
+            return '<span class=tagSpan style="background-color:' + c + ';color:' + fg + '">' + EscapeHtml(tag) + '</span>';
+        }
+
         function addDeviceAttribute(name, value) {
             return '<tr><td style=width:100px;color:gray>' + name + '</td><td style=overflow:hidden>' + value + '</td></tr>';
         }
@@ -4774,11 +5009,22 @@
             //QE('DeskWD', deskState == 3);
             //QV('deskkeys', (currentNode.agent) && (currentNode.agent.id < 5));
             //QE('deskkeys', deskState == 3);
+            setDeskShortcutMode(deskShortcutModeFor(currentNode));
             //QE('DeskToolsButton', online);
             QV('DeskToastButton', ((meshrights & 16384) != 0) && (currentNode.agent) && (currentNode.agent.id < 5) && (meshrights & 8));
             //QE('DeskToastButton', online);
             QV('deskActionsBtn', meshrights & 8);
-            Q('DeskControl').checked = ((meshrights & 8) != 0);
+            var isAndroid = currentNode.agent && currentNode.agent.id == 14;
+            var androidTouchAllowed = isAndroid && canControlAndroidTouch(meshrights);
+            QV('DeskControlSpan', androidTouchAllowed);
+            if (!isAndroid) QE('DeskControl', true);
+            QV('DeskAndroidNavigation', androidTouchAllowed && deskState == 3 && desktop.contype == 1);
+            if (isAndroid) {
+                QE('DeskControl', androidTouchAllowed);
+                if (!androidTouchAllowed) Q('DeskControl').checked = false;
+            } else {
+                Q('DeskControl').checked = ((meshrights & 8) != 0);
+            }
             if (online == false) QV('DeskTools', false);
         }
 
@@ -4797,6 +5043,7 @@
             QV('p11DeskSessionSelector', false);
             p11clearConsoleMsg();
             if (desktop == null) {
+                if (currentNode.agent && currentNode.agent.id == 14) Q('DeskControl').checked = true;
                 desktopNode = currentNode;
                 if (contype == 2) {
                     // Setup the Intel AMT remote desktop
@@ -4818,7 +5065,9 @@
                 } else if ((contype == null) || (contype == 1) || ((contype == 3) && (currentNode.agent.id > 4))) {
                     // Setup the Mesh Agent remote desktop
                     desktop = CreateAgentRedirect(meshserver, CreateAgentRemoteDesktop('Desk'), serverPublicNamePort, authCookie, authRelayCookie, domainUrl);
+                    desktop.m.androidDevice = !!desktopNode.agent && desktopNode.agent.id == 14;
                     desktop.m.UseExtendedKeyFlag = isWindowsNode(desktopNode);
+                    desktop.m.RemoteIsMac = isMacNode(desktopNode);
                     desktop.debugmode = debugmode;
                     desktop.m.debugmode = debugmode;
                     desktop.attemptWebRTC = attemptWebRTC;
@@ -5000,6 +5249,34 @@
         // Desktop Shortcut Keys
         //
 
+        // A Mac remote gets a shortcut list of its own, stored apart from the list for other remotes, because Windows key combinations do nothing on a Mac.
+        // On a Mac the Win flag stands for Cmd and the Alt flag for Option.
+        var deskShortcutDefaults = { pc: '0x0A002E,0x100000,0x100028,0x100026,0x10004C,0x10004D,0x11004D,0x100052,0x020073,0x080057,0x020009,0x100025,0x100027', mac: '0x100009,0x110009,0x100020,0x12001B,0x180051,0x080026,0x080028,0x080025,0x080027,0x110033,0x110034,0x110035,0x100051,0x100057,0x100048,0x10004D' };
+        var deskShortcutLists = null, deskShortcutMode = 'pc';
+        function deskShortcutStoreName(m) { return (m == 'mac') ? 'deskKeyShortcutsMac' : 'deskKeyShortcuts'; }
+        function deskShortcutModeFor(node) { return ((node != null) && isMacNode(node)) ? 'mac' : 'pc'; }
+        // The Mac shortcut list is only shown for an agent that applies held modifiers itself, see earlyMods() in agent-desktop-0.0.2.js
+        function deskShortcutsUsable() { return (deskShortcutModeFor(currentNode) != 'mac') || ((desktop != null) && (desktop.m != null) && ((desktop.m.agentKeyCaps & 2) != 0)); }
+        function parseDeskShortcutKeys(s) { var r = [], a = s.split(','); for (var i in a) { if (a[i] != '') { r.push(parseInt(a[i])); } } return r; }
+
+        // Takes both lists from the server's copy of the settings when given, else from local storage
+        function loadDeskShortcutKeys(state) {
+            deskShortcutLists = {};
+            for (var m in deskShortcutDefaults) {
+                var n = deskShortcutStoreName(m);
+                deskShortcutLists[m] = parseDeskShortcutKeys(((state != null) && (typeof state[n] == 'string')) ? state[n] : getstore(n, deskShortcutDefaults[m]));
+            }
+            deskKeyboardShortcuts = deskShortcutLists[deskShortcutMode];
+            updateDeskShortcutKeys();
+        }
+
+        // The list follows the device shown, a Mac or another kind
+        function setDeskShortcutMode(m) {
+            if ((deskShortcutLists == null) || (m == deskShortcutMode)) return;
+            deskShortcutLists[deskShortcutMode] = deskKeyboardShortcuts; deskShortcutMode = m; deskKeyboardShortcuts = deskShortcutLists[m];
+            updateDeskShortcutKeys();
+        }
+
         function updateDeskShortcutKeys() {
             var x = '<div class="menuButton" onclick="deskMenuButton(-1)">' + "Customize" + '</div>';
             for (var i in deskKeyboardShortcuts) { x += '<div class="menuButton" onclick="deskMenuButton(' + deskKeyboardShortcuts[i] + ')">' + keyShortcutTotext(deskKeyboardShortcuts[i]) + '</div>'; }
@@ -5011,9 +5288,9 @@
         function keyShortcutTotext(n) {
             var x = [];
             if (n & 0x010000) { x.push("Shift"); }
-            if (n & 0x020000) { x.push("Alt"); }
+            if (n & 0x020000) { x.push(((deskShortcutMode == 'mac') ? "Option" : "Alt")); }
             if (n & 0x080000) { x.push("Ctrl"); }
-            if (n & 0x100000) { x.push("Win"); }
+            if (n & 0x100000) { x.push(((deskShortcutMode == 'mac') ? "Cmd" : "Win")); }
             n = (n & 0xFFFF);
             if ((n >= 112) && (n <= 123)) { x.push('F' + (n - 111)); } // Fx keys
             else if ((n != 0) && (keyStrings[n])) { x.push(keyStrings[n]); }
@@ -5025,7 +5302,7 @@
         function deskCustomizeKeys() {
             if (xxdialogMode) return;
             var x = '<div id=d2shortcuts style="width:100%;height:180px;padding:4px;overflow-y:auto;border:1px solid gray"></div><div style=width:100%;padding:5px>';
-            x += '<label><input id=d1kshift type=checkbox /> ' + "Shift" + '</label><label> <input id=d1kalt type=checkbox /> ' + "Alt" + '</label><label> <input id=d1kctrl type=checkbox /> ' + "Ctrl" + '</label> <input id=d1kwin type=checkbox /> ' + "Win" + '</label>';
+            x += '<label><input id=d1kshift type=checkbox /> ' + "Shift" + '</label><label> <input id=d1kalt type=checkbox /> ' + ((deskShortcutMode == 'mac') ? "Option" : "Alt") + '</label><label> <input id=d1kctrl type=checkbox /> ' + "Ctrl" + '</label> <input id=d1kwin type=checkbox /> ' + ((deskShortcutMode == 'mac') ? "Cmd" : "Win") + '</label>';
             x += ' <select id=d2keySelect>';
             for (var i in keyStrings) { x += '<option value=' + i + '>' + keyStrings[i] + '</option>'; }
             for (var i = 1; i <= 12; i++) { x += '<option value=' + (i + 111) + '>F' + i + '</option>'; }
@@ -5041,15 +5318,15 @@
         function deskCustomizeKeysEx() {
             QV('p10dialog', false);
             xxdialogMode = 0;
-            putstore('deskKeyShortcuts', deskKeyboardShortcuts.join(','));
+            deskShortcutLists[deskShortcutMode] = deskKeyboardShortcuts;
+            putstore(deskShortcutStoreName(deskShortcutMode), deskKeyboardShortcuts.join(','));
             updateDeskShortcutKeys();
         }
 
         function restoreDeskCustomizeKey() {
             deskKeyboardShortcuts = [];
-            putstore('deskKeyShortcuts', null);
-            var deskKeyboardShortcutsStr = getstore('deskKeyShortcuts', '0x0A002E,0x100000,0x100028,0x100026,0x10004C,0x10004D,0x11004D,0x100052,0x020073,0x080057,0x020009,0x100025,0x100027').split(',');
-            for (var i in deskKeyboardShortcutsStr) { if (deskKeyboardShortcutsStr[i] != "") { deskKeyboardShortcuts.push(parseInt(deskKeyboardShortcutsStr[i])); } }
+            putstore(deskShortcutStoreName(deskShortcutMode), null);
+            deskKeyboardShortcuts = deskShortcutLists[deskShortcutMode] = parseDeskShortcutKeys(deskShortcutDefaults[deskShortcutMode]);
             updateDeskShortcutKeys();
             deskUpdateShortcutList();
         }
@@ -5155,7 +5432,7 @@
             } else {
                 // Agent desktop
                 if (flags & 1) { keyArray.push([desktop.m.KeyAction.DOWN, 16]); keyArray2.push([desktop.m.KeyAction.UP, 16]); } // Shift
-                if (flags & 2) { keyArray.push([desktop.m.KeyAction.EXDOWN, 18]); keyArray2.push([desktop.m.KeyAction.EXUP, 18]); } // Left-alt
+                if (flags & 2) { keyArray.push([desktop.m.KeyAction.DOWN, 18]); keyArray2.push([desktop.m.KeyAction.UP, 18]); } // Left-alt
                 if (flags & 8) { keyArray.push([desktop.m.KeyAction.EXDOWN, 17]); keyArray2.push([desktop.m.KeyAction.EXUP, 17]); } // Ctrl
                 if (flags & 16) { keyArray.push([desktop.m.KeyAction.EXDOWN, 0x5B]); keyArray2.push([desktop.m.KeyAction.EXUP, 0x5B]); } // Windows key
                 if (key != 0) { keyArray.push([desktop.m.KeyAction.DOWN, key]); keyArray2.push([desktop.m.KeyAction.UP, key]); }
@@ -5167,7 +5444,7 @@
 
         function toggleMenu(x) {
             if (xxdialogMode) return;
-            QV('deskButtonMenu', fullscreen && !x && (currentDevicePanel == 1));
+            QV('deskButtonMenu', fullscreen && !x && (currentDevicePanel == 1) && deskShortcutsUsable());
             QV('termButtonMenu', fullscreen && !x && (currentDevicePanel == 5));
             QV('deskkeybutton3a', fullscreen && x);
             QV('deskkeybutton3b', fullscreen && !x);
@@ -5217,7 +5494,7 @@
             QV('termarea4', !fullscreen);
 
             var rights = GetNodeRights(currentNode);
-            var inputAllowed = ((features2 & 0x2000) == 0) && (currentNode.agent.id != 14) && ((rights == 0xFFFFFFFF) || (((rights & 8) != 0) && ((rights & 256) == 0) && ((rights & 4096) == 0)));
+            var inputAllowed = ((features2 & 0x2000) == 0) && ((currentNode.agent.id != 14 && currentNode.agent.id != 46)) && ((rights == 0xFFFFFFFF) || (((rights & 8) != 0) && ((rights & 256) == 0) && ((rights & 4096) == 0)));
 
             // Show full screen buttons if needed
             QV('deskkeybutton1', fullscreen);
@@ -5385,10 +5662,47 @@
             QV('DeskScreens', displayCount > 1);
         }
 
-        function dmousedown(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null)) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mousedown(e); } }
-        function dmouseup(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null)) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mouseup(e); } }
-        function dmousemove(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null)) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mousemove(e); } }
-        function dmousewheel(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null) && desktop.m.mousewheel) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mousewheel(e); haltEvent(e); return true; } return false; }
+        function canSendAndroidInput() {
+            if (!desktop || desktop.State != 3 || desktop.contype != 1 || !desktop.m.androidDevice ||
+                !desktopNode || !currentNode || desktopNode._id != currentNode._id || !Q('DeskControl').checked ||
+                desktop.m.stopInput) return false;
+            var rights = GetNodeRights(currentNode);
+            return ((features2 & 0x2000) == 0) &&
+                (rights == 0xFFFFFFFF || ((rights & 8) != 0 && (rights & 0x11100) == 0));
+        }
+
+        function sendAndroidNavigationKey(key) {
+            if (!canSendAndroidInput()) return;
+            desktop.m.SendKeyMsgKC(1, key);
+            desktop.m.SendKeyMsgKC(2, key);
+        }
+
+        function sendAndroidText(text) {
+            if (canSendAndroidInput() && text.length > 0) {
+                desktop.m.SendMessage('android-text:' + encodeURIComponent(text.slice(0, 4096).replace(/[\uD800-\uDBFF]$/, '')));
+            }
+        }
+
+        function showAndroidTextDialog() {
+            if (!canSendAndroidInput() || xxdialogMode) return;
+            setDialogMode(2, "Type on Android", 3, function () { sendAndroidText(Q('androidRemoteText').value); },
+                '<textarea id="androidRemoteText" maxlength="4096" rows="4" style="width:100%"></textarea>');
+        }
+
+        function canControlAndroidTouch(rights) {
+            return ((features2 & 0x2000) == 0) &&
+                ((rights == 0xFFFFFFFF) || ((rights & 8) != 0 && (rights & 0x11100) == 0));
+        }
+
+        function canSendDesktopPointer() {
+            return !desktop.m.androidDevice ||
+                (Q('DeskControl').checked && canControlAndroidTouch(GetNodeRights(currentNode)));
+        }
+
+        function dmousedown(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null && canSendDesktopPointer())) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mousedown(e); } }
+        function dmouseup(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null && canSendDesktopPointer())) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mouseup(e); } }
+        function dmousemove(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null && canSendDesktopPointer())) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mousemove(e); } }
+        function dmousewheel(e) { setSessionActivity(); if ((!xxdialogMode && desktop != null && canSendDesktopPointer()) && desktop.m.mousewheel) { if (fullscreen) { e.addx = Q('p10desktop').scrollLeft * (1 / fullscreenzoom); e.addy = Q('p10desktop').scrollTop * (1 / fullscreenzoom); } desktop.m.mousewheel(e); haltEvent(e); return true; } return false; }
         function drotate(x) { if (!xxdialogMode && desktop != null) { desktop.m.setRotation(desktop.m.rotation + x); deskAdjust(); } }
 
         //
@@ -5406,7 +5720,7 @@
         function deskToggleTrackpad() {
             trackpadMode = !trackpadMode;
             var rights = GetNodeRights(currentNode);
-            var inputAllowed = ((features2 & 0x2000) == 0) && (currentNode.agent.id != 14) && ((rights == 0xFFFFFFFF) || (((rights & 8) != 0) && ((rights & 256) == 0) && ((rights & 4096) == 0)));
+            var inputAllowed = ((features2 & 0x2000) == 0) && ((currentNode.agent.id != 14 && currentNode.agent.id != 46)) && ((rights == 0xFFFFFFFF) || (((rights & 8) != 0) && ((rights & 256) == 0) && ((rights & 4096) == 0)));
             QV('deskkeybutton6a', fullscreen && inputAllowed && !trackpadMode);
             QV('deskkeybutton6b', fullscreen && inputAllowed && trackpadMode);
             if (trackpadMode) {
@@ -5849,10 +6163,17 @@
                 */
 
                 // If the server requires a shell type
-                if ((serverinfo.linuxshell) != null && (currentNode.agent.id > 4)) {
+                if ((serverinfo.linuxshell) != null && (currentNode.agent.id > 4) && !isWindowsNode(currentNode)) {
                     if (serverinfo.linuxshell == 'root') { termoptions.protocol = 1; delete termoptions.requireLogin; }
                     if (serverinfo.linuxshell == 'user') { termoptions.protocol = 8; delete termoptions.requireLogin; }
                     if (serverinfo.linuxshell == 'login') { termoptions.protocol = 1; termoptions.requireLogin = true; }
+                }
+                if (options == null) {
+                    if (serverinfo.shellPolicy === 'user') {
+                        termoptions.protocol = 8;
+                    } else if ((serverinfo.shellPolicy === 'admin') && (termoptions.protocol == 8)) {
+                        termoptions.protocol = 1;
+                    }
                 }
 
                 // Setup a mesh agent xterm terminal
@@ -6466,7 +6787,7 @@
         }
 
         function p13setActions() {
-            var advancedFeatures = ((currentNode.agent) && (currentNode.agent.id != 14)); // Reduct file feature on some devices.
+            var advancedFeatures = ((currentNode.agent) && ((currentNode.agent.id != 14 && currentNode.agent.id != 46))); // Reduct file feature on some devices.
             if (p13filetree == null) {
                 QE('p13DeleteFileButton', false);
                 QE('p13NewFolderButton', false);
@@ -6482,9 +6803,9 @@
                 var cc = p13getFileSelCount(), tc = p13getFileCount(), sfc = p13getFileSelCount(false); // In order: number of entires selected, number of total entries, number of selected entires that are files (not folders)
                 var winAgent = isWindowsNode(currentNode);
                 QE('p13DeleteFileButton', advancedFeatures && (cc > 0) && ((p13filetreelocation.length > 0) || (winAgent == false)));
-                QE('p13NewFolderButton', advancedFeatures && ((p13filetreelocation.length > 0) || (winAgent == false)));
+                QE('p13NewFolderButton', ((advancedFeatures && ((p13filetreelocation.length > 0) || (winAgent == false))) || ((currentNode.agent != null) && (currentNode.agent.id == 46) && (p13filetreelocation.length > 0))));
                 QE('p13UploadButton', advancedFeatures && ((p13filetreelocation.length > 0) || (winAgent == false)));
-                QE('p13RenameFileButton', advancedFeatures && (cc == 1) && ((p13filetreelocation.length > 0) || (winAgent == false)));
+                QE('p13RenameFileButton', ((advancedFeatures && ((p13filetreelocation.length > 0) || (winAgent == false))) || ((currentNode.agent != null) && (currentNode.agent.id == 46) && (p13filetreelocation.length > 0))) && (cc == 1));
                 QE('p13SelectAllButton', tc > 0);
                 Q('p13SelectAllButton').value = (cc > 0 ? "None" : "All");
                 QE('p13RefreshButton', true);
@@ -6938,6 +7259,13 @@
             }
 
             
+            // Windows activation
+            if (node.winact && (node.winact.state != null)) {
+                var y = '<span style=color:' + ((node.winact.activated === true) ? 'green' : 'red') + '>' + EscapeHtml(node.winact.state) + '</span>';
+                if (node.winact.channel) { y += ' (' + EscapeHtml(node.winact.channel) + ')'; }
+                x += addDetailItem("Windows Activation", y);
+            }
+
             // Pending Reboot
             if (node.pr) {
                 var y = [];
@@ -6997,7 +7325,7 @@
                     var str = '';
                     if (node.agent.id <= agentsStr.length) { str = agentsStr[node.agent.id]; } else { str = agentsStr[0]; }
                     if (node.agent.ver != 0) { str += ' v' + node.agent.ver; }
-                    if (node.agent.id == 14) { str = node.agent.core; }
+                    if ((node.agent.id == 14 || node.agent.id == 46)) { str = node.agent.core; }
                     x += addDetailItem("Mesh Agent", EscapeHtml(str));
                 }
                 if (node._id) { x += addDetailItem("Node ID", EscapeHtml(node._id.split('/')[2]), true); }
@@ -7129,6 +7457,7 @@
                 if (ident.board_version) { x += addDetailItem("Version", EscapeHtml(ident.board_version), s); }
                 if (ident.product_uuid) { x += addDetailItem("Identifier", EscapeHtml(ident.product_uuid), s); }
                 if (ident.cpu_name) { x += addDetailItem("CPU", EscapeHtml(ident.cpu_name).split('(TM)').join('&trade;').split('(R)').join('&reg;'), s); }
+                if (ident.cpu_sockets) { x += addDetailItem("CPU Sockets", EscapeHtml(ident.cpu_sockets), s); }
                 if (Array.isArray(ident.gpu_name)) { ident.gpu_name = ident.gpu_name.filter(function (x) { return x != null; }); }
                 if (ident.gpu_name) { for (var i in ident.gpu_name) { x += addDetailItem("GPU", EscapeHtml(ident.gpu_name[i]).split('(TM)').join('&trade;').split('(R)').join('&reg;'), s); } }
                 if (x != '') { sections.push({ name: "Motherboard", html: x, img: 'motherboard' }); }
@@ -7986,7 +8315,7 @@
                         var node = getNodeFromId(n.nodeid);
                         if (node != null) {
                             icon = node.icon;
-                            if (notifySettings & 16) { t = '<b>' + EscapeHtml(meshes[node.meshid].name) + ' / ' + EscapeHtml(node.name) + '</b>: '; } else { t = '<b>' + EscapeHtml(node.name) + '</b>: '; } // Display with or without group name
+                            if ((notifySettings & 16) && meshes[node.meshid]) { t = '<b>' + EscapeHtml(meshes[node.meshid].name) + ' / ' + EscapeHtml(node.name) + '</b>: '; } else { t = '<b>' + EscapeHtml(node.name) + '</b>: '; } // Display with or without group name
                         }
                     }
 
@@ -8118,7 +8447,7 @@
                 if (n.nodeid) {
                     var node = getNodeFromId(n.nodeid);
                     if (node) {
-                        if (notifySettings & 16) { // Notify with group name
+                        if ((notifySettings & 16) && meshes[node.meshid]) { // Notify with group name
                             notification = new Notification(decodeURIComponent('{{{extitle}}}') + ' - ' + meshes[node.meshid].name + ' - ' + node.name, { tag: n.tag, body: text, icon: '/images/notify/icons128-' + node.icon + '.png' });
                         } else {
                             notification = new Notification(decodeURIComponent('{{{extitle}}}') + ' - ' + node.name, { tag: n.tag, body: text, icon: '/images/notify/icons128-' + node.icon + '.png' });
@@ -8165,6 +8494,7 @@
             for (var i = 0; i < 32; i++) { QV('p' + i, i == x); }
             xxcurrentView = x;
             updateCurrentUrl();
+            if ((x == 5) && (meshserver != null) && (userinfo != null) && ((userinfo.siteadmin & 8) != 0)) { meshserver.send({ action: 'files' }); } // Get the latest server files when opening My Files
         }
 
         // Change the URL
@@ -8397,21 +8727,24 @@
         function printTimer(d) { return EscapeHtml(zeroPad(Math.floor(d / 3600), 2) + ':' + zeroPad((Math.floor(d / 60) % 60), 2) + ':' + zeroPad((d % 60), 2)); }
         function format(format) { var args = Array.prototype.slice.call(arguments, 1); return EscapeHtml(format.replace(/{(\d+)}/g, function (match, number) { return typeof args[number] != 'undefined' ? args[number] : match; })); };
         function nobreak(x) { return x.split(' ').join('&nbsp;'); }
-        function getUserName(userid) { 
+        function getUserName(userid, node) {
             var useridsplit = userid.split('/'), userid2 = useridsplit[0] + '/' + useridsplit[1] + '/' + useridsplit[2], guestname = '';
             if ((useridsplit.length == 4) && (useridsplit[3].startsWith('guest:'))) { guestname = ' - ' + EscapeHtml(decode_utf8(atob(useridsplit[3].substring(6)))); }
-            if (users && users[userid2] != null) { if (users[userid2].realname != null) return (users[userid2].realname + guestname); else return (users[userid2].name + guestname); }
-            if (currentNode && currentNode.links && currentNode.links[userid] && currentNode.links[userid].name != null) { return (currentNode.links[userid].name + guestname); }
-            if (userid == userinfo._id) { return (userinfo.name + guestname); }
-            if (nodes) { for (var a in nodes) { if (nodes[a].links) { for (var b in nodes[a].links) { if (nodes[a].links[b].name && b == userid) return (nodes[a].links[b].name + guestname); } } } }
-            if (meshes) { for (var a in meshes) { if (meshes[a].links) { for (var b in meshes[a].links) { if (meshes[a].links[b].name && b == userid) return (meshes[a].links[b].name + guestname); } } } }
-            return (EscapeHtml(useridsplit[2]) + guestname);
+            if (users && users[userid2] != null) { if (users[userid2].realname != null) return (EscapeHtml(users[userid2].realname) + guestname); else return (EscapeHtml(users[userid2].name) + guestname); }
+            if (node && node.sessionNames && (typeof node.sessionNames[userid2] == 'string')) { return (EscapeHtml(node.sessionNames[userid2]) + guestname); }
+            if (currentNode && currentNode.sessionNames && (typeof currentNode.sessionNames[userid2] == 'string')) { return (EscapeHtml(currentNode.sessionNames[userid2]) + guestname); }
+            if (currentNode && currentNode.links && currentNode.links[userid] && currentNode.links[userid].name != null) { return (EscapeHtml(currentNode.links[userid].name) + guestname); }
+            if (userinfo && (userid2 == userinfo._id)) { return (EscapeHtml(userinfo.realname ? userinfo.realname : userinfo.name) + guestname); }
+            if (nodes) { for (var a in nodes) { if (nodes[a].sessionNames && (typeof nodes[a].sessionNames[userid2] == 'string')) return (EscapeHtml(nodes[a].sessionNames[userid2]) + guestname); if (nodes[a].links) { for (var b in nodes[a].links) { if (nodes[a].links[b].name && b == userid) return (EscapeHtml(nodes[a].links[b].name) + guestname); } } } }
+            if (meshes) { for (var a in meshes) { if (meshes[a].links) { for (var b in meshes[a].links) { if (meshes[a].links[b].name && b == userid) return (EscapeHtml(meshes[a].links[b].name) + guestname); } } } }
+            return (EscapeHtml((useridsplit.length >= 3) ? useridsplit[2] : userid) + guestname);
         }
         function addDetailItem(title, value, state) { return '<table style=width:100%><td>' + nobreak(title) + '<td style=text-align:right' + (state === true ? ';word-break:break-all' : '') + '>' + value + '</table>'; }
         function isPrivateIP(a) { if (a.indexOf(':') != a.lastIndexOf(':')) { return /^(::1?$|f[cd]|fe[89ab])/i.test(a); } return /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)/.test(a); }
         function encodeURIComponentEx(txt) { return encodeURIComponent(txt).replace(/'/g, '%27'); };
         function safeNewWindow(url, target) { var newWindow = window.open(url, target, 'noopener,noreferrer'); if (newWindow) { newWindow.opener = null; } }
         function isWindowsNode(node) { if ((node.mtype != 2) || (node.agent == null) || (node.agent.id == null)) return false; return ([1,2,3,4,21,22,34,42,43].indexOf(node.agent.id) >= 0); }
+        function isMacNode(node) { if ((node.mtype != 2) || (node.agent == null) || (node.agent.id == null)) return false; return ([11,16,29].indexOf(node.agent.id) >= 0); }
 
     </script>
 </body>

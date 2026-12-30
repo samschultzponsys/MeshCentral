@@ -19,6 +19,7 @@
 MNG_KVM_NOP = 0,
 MNG_KVM_KEY = 1,
 MNG_KVM_MOUSE = 2,
+MNG_KVM_KEY_CAPS = 86,
 MNG_KVM_MOUSE_CURSOR = 88,
 MNG_KVM_MOUSE_MOVE = 89,
 MNG_KVM_PICTURE = 3,
@@ -59,6 +60,42 @@ MNG_ENCAPSULATE_AGENT_COMMAND = 70,
 MNG_KVM_DISPLAY_INFO = 82
 */
 
+// Return the name of a user as set by the domain's sessionUsersNameFormat: 'full' (default), 'username', 'email', 'firstname' or 'lastname'
+// Falls back to the full name, then the username, when the requested value is not set for this user.
+function getSessionUserDisplayName(domain, user) {
+    var format = (typeof domain.sessionusersnameformat == 'string') ? domain.sessionusersnameformat.toLowerCase() : 'full';
+    var realname = ((typeof user.realname == 'string') && (user.realname.trim() != '')) ? user.realname.trim() : null;
+    var fullname = (realname != null) ? realname : user.name;
+    if (format == 'username') { return user.name; }
+    if (format == 'email') { return ((typeof user.email == 'string') && (user.email != '')) ? user.email : fullname; }
+    if ((format == 'firstname') || (format == 'lastname')) {
+        if (realname == null) return user.name;
+        var parts = realname.split(/\s+/);
+        return (format == 'firstname') ? parts[0] : parts[parts.length - 1];
+    }
+    return fullname;
+}
+module.exports.getSessionUserDisplayName = getSessionUserDisplayName;
+
+// Return userid -> display name for the users in a device's agent terminal and files sessions, or null if there are none.
+// Guests (user ids with a "/guest:" suffix) are left out, the browser shows the name the guest was given.
+// This is only sent to logged-in users who can see the device, never to guests.
+module.exports.getSessionUserNames = function (domain, users, sessions) {
+    if ((sessions == null) || (users == null)) return null;
+    var r = null, types = ['terminal', 'files'];
+    for (var t in types) {
+        var s = sessions[types[t]];
+        if ((s == null) || (typeof s != 'object')) continue;
+        for (var id in s) {
+            if ((r != null) && (r[id] != null)) continue;
+            if (id.split('/').length != 3) continue;
+            var user = users[id];
+            if (user != null) { if (r == null) { r = {}; } r[id] = getSessionUserDisplayName(domain, user); }
+        }
+    }
+    return r;
+}
+
 function CreateDesktopMultiplexor(parent, domain, nodeid, id, func) {
     var obj = {};
     obj.id = id;                        // Unique identifier for this session
@@ -84,6 +121,7 @@ function CreateDesktopMultiplexor(parent, domain, nodeid, id, func) {
     obj.lastDisplayInfoData = null;     // Pointer to the last display information command from the agent (Number of displays).
     obj.lastDisplayLocationData = null; // Pointer to the last display location and size command from the agent.
     obj.lastKeyState = null;            // Pointer to the last key state command from the agent.
+    obj.lastKeyCaps = null;             // Pointer to the last key abilities command from the agent.
     obj.desktopPaused = true;           // Current desktop pause state, it's true if all viewers are paused.
     obj.imageType = 1;                  // Current image type, 1 = JPEG, 2 = PNG, 3 = TIFF, 4 = WebP
     obj.imageCompression = 50;          // Current image compression, this is the highest value of all viewers.
@@ -181,11 +219,14 @@ function CreateDesktopMultiplexor(parent, domain, nodeid, id, func) {
                 if (obj.lastDisplayLocationData != null) { obj.sendToViewer(peer, obj.lastDisplayLocationData); }
                 if (obj.lastConsoleMessage != null) { obj.sendToViewer(peer, obj.lastConsoleMessage); }
                 if (obj.lastKeyState != null) { obj.sendToViewer(peer, obj.lastKeyState); }
+                if (obj.lastKeyCaps != null) { obj.sendToViewer(peer, obj.lastKeyCaps); }
                 
                 // Log joining the multiplex session
                 if (obj.startTime != null) {
-                    var event = { etype: 'relay', action: 'relaylog', domain: domain.id, nodeid: obj.nodeid, userid: peer.user ? peer.user._id : null, username: peer.user.name, msgid: 143, msgArgs: [obj.id], msg: "Joined desktop multiplex session \"" + obj.id + "\"", protocol: 2 };
-                    parent.parent.DispatchEvent(['*', obj.nodeid, peer.user._id, obj.meshid], obj, event);
+                    var event = { etype: 'relay', action: 'relaylog', domain: domain.id, nodeid: obj.nodeid, userid: peer.user ? peer.user._id : null, username: peer.user ? peer.user.name : null, msgid: 143, msgArgs: [obj.id], msg: "Joined desktop multiplex session \"" + obj.id + "\"", protocol: 2 };
+                    const targets = ['*', obj.nodeid, obj.meshid];
+                    if (peer.user != null) { targets.push(peer.user._id); }
+                    parent.parent.DispatchEvent(targets, obj, event);
                 }
 
                 // Send an updated list of all peers to all viewers
@@ -410,9 +451,12 @@ function CreateDesktopMultiplexor(parent, domain, nodeid, id, func) {
         }
     }
 
+    // Return true if this viewer is a guest using a device sharing link, or has no user authentication
+    function isGuestViewer(v) { return (v.guestName != null) || (v.pid != null) || (v.nouser === true); }
+
     // Send the list of all users currently vieweing this session to all viewers and servers
     obj.sendSessionMetadata = function () {
-        var allUsers = {};
+        var allUsers = {}, userTimes = {}, userNames = {};
         if (obj.viewers != null) {
             for (var i in obj.viewers) {
                 var v = obj.viewers[i];
@@ -420,9 +464,14 @@ function CreateDesktopMultiplexor(parent, domain, nodeid, id, func) {
                     var id = v.user._id;
                     if (v.guestName) { id += '/guest:' + Buffer.from(v.guestName).toString('base64'); } // If this is a guest connect, add the Base64 guest name.
                     if (allUsers[id] == null) { allUsers[id] = 1; } else { allUsers[id]++; }
+                    if ((typeof v.startTime == 'number') && ((userTimes[id] == null) || (v.startTime < userTimes[id]))) { userTimes[id] = v.startTime; } // Time this user first joined the session
+                    if (!isGuestViewer(v) && (userNames[id] == null)) { userNames[id] = getSessionUserDisplayName(domain, v.user); } // Display name, in the format set by the domain's sessionUsersNameFormat
                 }
             }
-            obj.sendToAllViewers(JSON.stringify({ type: 'metadata', 'ctrlChannel': '102938', users: allUsers, startTime: obj.startTime }));
+            // Users see the display names of everyone connected, guests connected using a sharing link do not
+            const userMsg = JSON.stringify({ type: 'metadata', 'ctrlChannel': '102938', users: allUsers, userTimes: userTimes, userNames: userNames, startTime: obj.startTime });
+            const guestMsg = JSON.stringify({ type: 'metadata', 'ctrlChannel': '102938', users: allUsers, userTimes: userTimes, startTime: obj.startTime });
+            for (var i in obj.viewers) { obj.sendToViewer(obj.viewers[i], isGuestViewer(obj.viewers[i]) ? guestMsg : userMsg); }
         }
 
         // Update the sessions attached the to agent
@@ -813,6 +862,11 @@ function CreateDesktopMultiplexor(parent, domain, nodeid, id, func) {
                 obj.lastDisplayLocationData = data;
                 obj.sendToAllInputViewers(data);
                 break;
+            case 86: // MNG_KVM_KEY_CAPS
+                // Store and send this to all viewers right away
+                obj.lastKeyCaps = data;
+                obj.sendToAllInputViewers(data);
+                break;
             case 87: // MNG_KVM_INPUT_LOCK
                 // Send this to all viewers right away
                 // This will update all views on the current state of the input lock
@@ -1124,6 +1178,12 @@ function CreateMeshRelayEx2(parent, ws, req, domain, user, cookie) {
         var splitnodeid = command.nodeid.split('/');
         // Check that we are in the same domain and the user has rights over this node.
         if ((splitnodeid[0] == 'node') && (splitnodeid[1] == domainid)) {
+            // Add server TLS cert hash
+            if ((command.type == 'tunnel') && ((parent.parent.args.ignoreagenthashcheck == null) || (parent.parent.args.ignoreagenthashcheck === false))) {
+                const tlsCertHash = parent.webCertificateFullHashs[domainid];
+                if (tlsCertHash != null) { command.servertlshash = Buffer.from(tlsCertHash, 'binary').toString('hex'); }
+            }
+
             // Get the user object
             // See if the node is connected
             var agent = parent.wsagents[command.nodeid];
@@ -1241,7 +1301,8 @@ function CreateMeshRelayEx2(parent, ws, req, domain, user, cookie) {
     }
 
     // When data is received from the mesh relay web socket
-    ws.on('message', function (data) {
+    ws.on('message', function (data, isBinary) {
+        if (isBinary === false) { data = data.toString(); } // ws 8 delivers text frames as buffers.
         // Data accounting
         parent.trafficStats.desktopMultiplex.in += (this._socket.bytesRead - this._socket.bytesReadEx);
         parent.trafficStats.desktopMultiplex.out += (this._socket.bytesWritten - this._socket.bytesWrittenEx);
@@ -1302,6 +1363,8 @@ function CreateMeshRelayEx2(parent, ws, req, domain, user, cookie) {
             });
             return obj;
         } else if ((obj.req.query.nodeid != null) && ((obj.req.query.tcpport != null) || (obj.req.query.udpport != null))) {
+            // Device share guest sessions are limited to the shared device and protocol, they can't request TCP/UDP routing.
+            if (parent.isDeviceShareGuestCookie(cookie)) { console.log('ERR: Access denied (1)'); try { obj.close(); } catch (ex) { } return obj; }
             // We have routing instructions in the URL arguments, but first, check user access for this node.
             parent.db.Get(obj.req.query.nodeid, function (err, docs) {
                 if (obj.req == null) return; // This connection was closed.
@@ -1331,6 +1394,7 @@ function CreateMeshRelayEx2(parent, ws, req, domain, user, cookie) {
             return obj;
         } else if ((cookie != null) && (cookie.nid != null) && (typeof cookie.r == 'number') && (typeof cookie.cf == 'number') && (typeof cookie.gn == 'string')) {
             // We have routing instructions in the cookie, but first, check user access for this node.
+            if ((typeof cookie.p != 'number') || ((cookie.p & 2) == 0)) { console.log('ERR: Invalid protocol usage'); try { obj.close(); } catch (ex) { } return obj; } // This share does not include the desktop
             parent.db.Get(cookie.nid, function (err, docs) {
                 if (obj.req == null) return; // This connection was closed.
                 if (docs.length == 0) { console.log('ERR: Node not found'); try { obj.close(); } catch (e) { } return; } // Disconnect websocket
@@ -1394,23 +1458,28 @@ function CreateMeshRelayEx2(parent, ws, req, domain, user, cookie) {
     }
 
 
-    // Check if this user has input access on the device
-    if ((obj.user != null) && (obj.viewOnly == false)) {
+    // Check if this user has access to the device. This is also done when the session is view only.
+    // A connection that only has a relay cookie is checked with the rights of the user the cookie was issued to.
+    const rightsUser = (obj.user != null) ? obj.user : ((obj.ruserid != null) ? parent.users[obj.ruserid] : null);
+    if ((rightsUser == null) && (obj.ruserid != null)) { try { obj.close(); } catch (e) { } return obj; } // The user of this relay cookie was not found
+    if (rightsUser != null) {
+        const forcedViewOnly = obj.viewOnly; // View only mode set by the cookie or by the domain
         obj.viewOnly = true; // Set a view only for now until we figure out otherwise
         parent.db.Get(obj.nodeid, function (err, docs) {
             if (obj.req == null) return; // This connection was closed.
-            if (docs.length == 0) { console.log('ERR: Node not found'); try { obj.close(); } catch (e) { } return; } // Disconnect websocket
+            if ((docs == null) || (docs.length == 0)) { console.log('ERR: Node not found'); try { obj.close(); } catch (e) { } return; } // Disconnect websocket
             const node = docs[0];
+            if (node.domain != domain.id) { try { obj.close(); } catch (e) { } return; } // The device must be in this domain
 
             // Check if this user has permission to manage this computer
-            const rights = parent.GetNodeRights(obj.user, node.meshid, node._id);
+            const rights = parent.GetNodeRights(rightsUser, node.meshid, node._id);
             if ((rights & 0x00000008) == 0) { try { obj.close(); } catch (e) { } return; } // Check MESHRIGHT_ADMIN or MESHRIGHT_REMOTECONTROL
             if ((rights != 0xFFFFFFFF) && ((rights & 0x00010000) != 0)) { try { obj.close(); } catch (e) { } return; } // Check MESHRIGHT_NODESKTOP
-            if ((rights == 0xFFFFFFFF) || ((rights & 0x00000100) == 0)) { obj.viewOnly = false; } // Check MESHRIGHT_REMOTEVIEWONLY
+            if ((forcedViewOnly == false) && ((rights == 0xFFFFFFFF) || ((rights & 0x00000100) == 0))) { obj.viewOnly = false; } // Check MESHRIGHT_REMOTEVIEWONLY
             performRelay(0);
         });
     } else {
-        // If this is not an authenticated session, or the session does not have routing instructions, just go ahead an connect to existing session.
+        // Device sharing guests and relay cookies issued without a user: the cookie decides what is allowed, so connect to the existing session.
         performRelay(0);
     }
     return obj;

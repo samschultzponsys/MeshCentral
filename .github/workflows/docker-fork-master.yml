@@ -1,0 +1,48 @@
+# Builds a test image of this fork on every push to master and publishes it to the
+# GitHub Container Registry as ghcr.io/<owner>/meshcentral:master (and :sha-<commit>).
+# Linux amd64 only, so a build takes minutes instead of the full multi-arch release build.
+name: Docker-Fork-Master
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-fork-master
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/meshcentral" >> "$GITHUB_OUTPUT"
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.name.outputs.image }}:master
+            ${{ steps.name.outputs.image }}:sha-${{ github.sha }}
+          # Pages are served unminified and in English, the same as running from a git checkout
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

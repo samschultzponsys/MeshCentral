@@ -272,6 +272,11 @@
             "none"
           ]
         },
+        "sessionSecure": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true and tlsOffload is set, the session cookie is marked Secure on requests the reverse proxy reports as HTTPS through X-Forwarded-Proto. Use this when the proxy in front of MeshCentral only accepts HTTPS."
+        },
         "dbEncryptKey": {
           "type": "string",
           "default": null,
@@ -412,7 +417,7 @@
             "boolean",
             "string"
           ],
-          "default": "http://timestamp.comodoca.com/authenticode",
+          "default": "http://timestamp.sectigo.com",
           "description": "The time stamping server to use when code signing Windows executables. When set to false, the executables are not time stamped."
         },
         "agentTimeStampProxy": {
@@ -697,10 +702,27 @@
           "default": null,
           "description": "Execute this when the server has to restart due to an error. The first parameter will be the server version."
         },
+        "RestartOnServerError": {
+          "type": "boolean",
+          "default": true,
+          "description": "When false, the built-in supervisor exits after an unexpected child server error instead of restarting the child. Expected restarts for configuration changes, certificate updates, server updates and administrator requests are not affected. External service managers may start MeshCentral again according to their own restart policy."
+        },
+        "webConfigEditor": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, full administrators of the default domain can edit this config.json from the web site (My Server tab, Edit server configuration) with checkboxes, drop down lists and text boxes built from this schema, then restart the server. Only works when config.json is read from the data folder, not from the database or Vault. A backup of the previous file is kept in meshcentral-data/config-backups. Set this in config.json by hand along with the settings needed to reach the server (for example cert, port and redirPort)."
+        },
         "publicPushNotifications": {
           "type": "boolean",
           "default": false,
           "description": "When true, this server uses MeshCentral.com a push notification relay for Android notifications. Push notifications work even if the Android app is not open."
+        },
+        "iosDesktopHoldSeconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 300,
+          "default": 60,
+          "description": "Seconds to wait for an iOS desktop broadcast to join a standard relay."
         },
         "desktopMultiplex": {
           "type": "boolean",
@@ -792,7 +814,7 @@
         "authLog": {
           "type": "string",
           "default": null,
-          "description": "File path and name of the authentication log to be created. This log can be parsed by Fail2ban."
+          "description": "File path and name of the authentication log to be created. This log can be parsed by Fail2ban. Carriage returns and line feeds in messages are escaped as literal \\r and \\n sequences so each event occupies one line."
         },
         "InterUserMessaging": {
           "type": "array",
@@ -1036,6 +1058,12 @@
               "type": "integer",
               "default": 10,
               "description": "How many days of backups should the autobackup keep? Default is 10 Days worth"
+            },
+            "minFreeSpaceMb": {
+              "type": "integer",
+              "default": 200,
+              "minimum": 0,
+              "description": "Minimum free disk space in megabytes on the backup path. The backup is skipped when less is free. Set to 0 to disable the check."
             },
             "zipCompression": {
               "type": "integer",
@@ -1425,6 +1453,11 @@
             "default": true,
             "description": "When set to false, this setting will disable the mobile site."
           },
+          "forceduserwebstate": {
+            "type": "object",
+            "default": null,
+            "description": "Forces the initial user web state if present. This object is merged over the user's web state (or the defaultuserwebstate), which lets administrators control which tabs/views a user sees on first login."
+          },
           "orphanAgentUser": {
             "type": "string",
             "default": null,
@@ -1437,6 +1470,18 @@
               "type": "string"
             },
             "description": "Users in this list are allowed to see and manage all device groups within their domain. For example ['billybob','fred'] would allow billybob and fred to manage all device groups from all users in their domain."
+          },
+          "sessionUsersDisplay": {
+            "type": "string",
+            "enum": [ "hover", "bubbles" ],
+            "default": "hover",
+            "description": "Controls how the users connected to a remote desktop session, or with an agent terminal or files session open on the device, are shown. \"hover\" keeps the \"Connected, N watching\" text and lists the connected users when hovering over it. \"bubbles\" shows only \"Connected\" and lists each connected user as a colored bubble next to the Actions button. On the Terminal and Files tabs the status text is unchanged and the same tooltip or bubbles are shown."
+          },
+          "sessionUsersNameFormat": {
+            "type": "string",
+            "enum": [ "full", "username", "email", "firstname", "lastname" ],
+            "default": "full",
+            "description": "How users connected to a remote desktop, terminal or files session are named in the toolbar, tooltip and Connected Users dialog. \"full\" is the full name, or the username if no full name is set. \"username\" is the account name. \"email\" is the email address. \"firstname\" and \"lastname\" are the first and last word of the full name. If the value is not set for a user, the full name or username is shown instead. Guests connected using a sharing link always show the name they were given."
           },
           "maxDeviceView": {
             "type": "integer",
@@ -1465,6 +1510,40 @@
           "meshQuota": {
             "type": "integer",
             "description": "This is the maximum amount of data in kilobytes that can be placed in the “My Files” tab for a given mesh"
+          },
+          "userGroupFiles": {
+            "type": "boolean",
+            "default": true,
+            "description": "Gives each user group a folder of files on the server, shown in the “My Files” tab. Members of the user group can view and download the files, users who can manage user groups can also add, change and remove them. Users need server file access for either. Set to false to turn user group files off."
+          },
+          "userGroupQuota": {
+            "type": "integer",
+            "description": "This is the maximum amount of data, in bytes, that can be placed in the “My Files” tab for a given user group. Default: no limit."
+          },
+          "sharedFiles": {
+            "type": "boolean",
+            "default": true,
+            "description": "Gives the domain a folder of shared files on the server, shown at the top of the “My Files” tab for all users who have server file access. Set to false to turn shared files off."
+          },
+          "sharedFilesWrite": {
+            "type": "string",
+            "enum": [ "managers", "admins", "all" ],
+            "default": "managers",
+            "description": "Who can add, change and remove shared files; everyone else can only view and download them. managers: full administrators and users who can manage users or user groups. admins: full administrators only. all: every user who can see the shared files."
+          },
+          "sharedFilesUserGroups": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Limits the shared files to the members of these user groups, given by name or id. Full administrators always see them. Default: all users."
+          },
+          "sharedFilesName": {
+            "type": "string",
+            "default": "Shared Files",
+            "description": "The name of the shared files folder in the “My Files” tab."
+          },
+          "sharedFilesQuota": {
+            "type": "integer",
+            "description": "This is the maximum amount of data, in bytes, that can be placed in the shared files. Default: no limit."
           },
           "loginKey": {
             "type": [
@@ -1627,8 +1706,8 @@
           },
           "deviceSearchBarServerAndClientName": {
             "type": "boolean",
-            "default": false,
-            "description": "When set to true, the devices search box will match on both the server name and client name of a device."
+            "default": true,
+            "description": "By default, My Devices search matches both the device name in MC and its OS hostname. Set this to false to disable searching both names."
           },
           "deviceSearchBarGroupName": {
             "type": "boolean",
@@ -1748,6 +1827,28 @@
                 "name",
                 "url"
               ]
+            }
+          },
+          "leftBarLinks": {
+            "type": "object",
+            "description": "Custom links shown in the left bar of the web site. Clicking a link opens the site in a frame of the web page, and the frame stays loaded when another view is selected. Full server administrators can also add links for all users from the + button of the left bar, these are kept in the database. Each user can drag the links in their left bar to reorder them; administrator links stay first unless an administrator lets users reorder them (a setting in the same dialog).",
+            "properties": {
+              "links": {
+                "type": "array",
+                "description": "Links shown to all users of this domain.",
+                "items": {
+                  "type": "object",
+                  "required": [ "name", "url" ],
+                  "properties": {
+                    "name": { "type": "string", "description": "Name shown under the icon and as the tooltip." },
+                    "url": { "type": "string", "description": "Web site to open, an http(s) URL or a path on this server. The site must allow being framed." },
+                    "icon": { "type": "string", "description": "Optional icon, an https URL, a path on this server or a data URL. By default the site favicon is used." },
+                    "newTab": { "type": "boolean", "default": false, "description": "When true, clicking the link opens the site in a new browser tab instead of a frame. Use it for sites that do not work in a frame." }
+                  }
+                }
+              },
+              "userLinks": { "type": "boolean", "default": false, "description": "When true, each user can add, order and remove their own links from the + button of the left bar. Links are saved in the user's web state. This allows any https site in the frame-src and img-src of the Content-Security-Policy." },
+              "frameSrc": { "type": [ "string", "array" ], "items": { "type": "string" }, "description": "Extra https origins to allow in the frame-src of the Content-Security-Policy, for sites the links redirect to." }
             }
           },
           "deviceMeshRouterLinks": {
@@ -1948,7 +2049,7 @@
               "force2factor": {
                 "type": "boolean",
                 "default": false,
-                "description": "Requires that all accounts setup 2FA."
+                "description": "Requires that all accounts setup 2FA. Until an account has a second factor, the server only accepts the account security commands and refuses device, relay and file access."
               },
               "skip2factor": {
                 "type": "string",
@@ -2156,6 +2257,81 @@
               }
             }
           },
+          "activeSessionsPanel": {
+            "type": [ "boolean", "object" ],
+            "default": false,
+            "description": "When enabled, shows an \"Active Sessions\" section above all device groups in the devices tab listing every device with open remote sessions (desktop, terminal, files...), even across device groups. Each user can collapse it and pick between their own sessions and, if allowed, all users' sessions.",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean", "default": true, "description": "Set to false to disable the panel." },
+              "defaultScope": { "type": "string", "enum": [ "own", "all" ], "default": "own", "description": "Scope used until the user picks one. \"all\" only applies to users allowed by allowAllScope." },
+              "allowAllScope": { "type": [ "string", "array" ], "items": { "type": "string" }, "default": "fulladmin", "description": "Who may switch the panel to show all users' sessions: \"fulladmin\", \"manageusers\" (users with the manage users right), \"everyone\", \"none\", or an array of user ids (user//name) and user group ids (ugrp//xxx). Users only ever see sessions on devices they already have access to." }
+            }
+          },
+          "keepRemoteSessions": {
+            "type": [ "boolean", "object" ],
+            "default": false,
+            "description": "When enabled for a user, moving to another device no longer disconnects the remote desktop, terminal or files session of the previous device. The session stays connected in the background and is picked up again when the user returns to that device. Desktops are paused while in the background. true is the same as { \"allow\": \"fulladmin\", \"max\": 4 } with all session types. Applies to agent sessions, not Intel AMT, RDP, SSH or SFTP.",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": { "type": "boolean", "default": true, "description": "Set to false to disable." },
+              "allow": { "type": [ "string", "array" ], "items": { "type": "string" }, "default": "fulladmin", "description": "Who may keep sessions in the background: \"fulladmin\", \"manageusers\", \"everyone\", \"none\", or an array of user ids (user//name) and user group ids (ugrp//xxx)." },
+              "sessions": { "type": "array", "items": { "type": "string", "enum": [ "desktop", "terminal", "files" ] }, "default": [ "desktop", "terminal", "files" ], "description": "Which session types are kept in the background." },
+              "max": { "type": "integer", "minimum": 0, "maximum": 20, "default": 4, "description": "Maximum number of background sessions of each type per browser tab. When exceeded, the one in the background longest is disconnected." }
+            }
+          },
+          "sessionUsersDisplay": {
+            "type": "string",
+            "enum": [ "hover", "bubbles" ],
+            "default": "hover",
+            "description": "Controls how the users connected to a remote desktop session, or with an agent terminal or files session open on the device, are shown. \"hover\" keeps the \"Connected, N watching\" text and lists the connected users when hovering over it. \"bubbles\" shows only \"Connected\" and lists each connected user as a colored bubble next to the Actions button. On the Terminal and Files tabs the status text is unchanged and the same tooltip or bubbles are shown."
+          },
+          "sessionUsersNameFormat": {
+            "type": "string",
+            "enum": [ "full", "username", "email", "firstname", "lastname" ],
+            "default": "full",
+            "description": "How users connected to a remote desktop, terminal or files session are named in the toolbar, tooltip and Connected Users dialog. \"full\" is the full name, or the username if no full name is set. \"username\" is the account name. \"email\" is the email address. \"firstname\" and \"lastname\" are the first and last word of the full name. If the value is not set for a user, the full name or username is shown instead. Guests connected using a sharing link always show the name they were given."
+          },
+          "leftBarLinks": {
+            "type": "object",
+            "description": "Custom links shown in the left bar of the web site. Clicking a link opens the site in a frame of the web page, and the frame stays loaded when another view is selected.",
+            "properties": {
+              "links": {
+                "type": "array",
+                "description": "Links shown to all users of this domain.",
+                "items": {
+                  "type": "object",
+                  "required": [ "name", "url" ],
+                  "properties": {
+                    "name": { "type": "string", "description": "Name shown under the icon and as the tooltip." },
+                    "url": { "type": "string", "description": "Web site to open, an http(s) URL or a path on this server. The site must allow being framed." },
+                    "icon": { "type": "string", "description": "Optional icon, an https URL, a path on this server or a data URL. By default the site favicon is used." },
+                    "newTab": { "type": "boolean", "default": false, "description": "When true, clicking the link opens the site in a new browser tab instead of a frame. Use it for sites that do not work in a frame." }
+                  }
+                }
+              },
+              "userLinks": { "type": "boolean", "default": false, "description": "When true, each user can add, order and remove their own links from the + button of the left bar. Links are saved in the user's web state. This allows any https site in the frame-src and img-src of the Content-Security-Policy." },
+              "frameSrc": { "type": [ "string", "array" ], "items": { "type": "string" }, "description": "Extra https origins to allow in the frame-src of the Content-Security-Policy, for sites the links redirect to." }
+            }
+          },
+          "deviceNesting": {
+            "type": [ "boolean", "string" ],
+            "enum": [ true, false, "off", "optin", "optout", "on", "always" ],
+            "default": "optin",
+            "description": "Device nesting lets users set a parent device for other devices in the same device group, child devices are then shown indented under their parent and can be expanded and collapsed. This is only organizational and does not change any rights. \"optin\" (default): users turn on nested display with the \"Nested\" checkbox. \"optout\" or true: nested display is on by default and users can turn it off. \"always\": nested display is always on. \"off\" or false: the feature is disabled."
+          },
+          "deviceNestingMarker": {
+            "type": "string",
+            "enum": [ "arrow", "dash", "diamond" ],
+            "default": "arrow",
+            "description": "The small marker shown in front of child devices when device nesting is used."
+          },
+          "deviceNestingFocus": {
+            "type": [ "boolean", "string" ],
+            "enum": [ false, true, "off", "all", "single" ],
+            "default": false,
+            "description": "When enabled, expanding a parent device in the device list blurs the other devices so open parent devices and their child devices stand out. true or \"all\" keeps every open parent device clear, \"single\" keeps only the parent device opened last clear. Pointing at a blurred device shows it normally. Clicking, right-clicking or dragging a blurred device, collapsing the open parent devices or pressing Escape removes the blur."
+          },
           "terminalUserVariable": {
             "type": "string",
             "enum": [
@@ -2201,6 +2377,188 @@
               }
             }
           },
+          "autoTags": {
+            "type": [
+              "object",
+              "array"
+            ],
+            "description": "Generates device tags automatically from rules. Rules read device fields (name, host, ip, defaultRouteIp, osdesc, winact, av, wsc, users, agent.*, mesh.name, platform, ...), system information (hardware.*), and values from collectors the agent runs (collected.<name>). Tags added this way are removed again when they stop applying; tags set by hand are kept. Use the 'autotags <nodeid>' server console command to test rules on a device. Can also be just the array of rules. Device groups and devices can add their own rules, collectors and colors in the web UI (Auto Tags on the group and device pages), and a tag typed with {placeholders} in a device's tag editor works as a template.",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true,
+                "description": "Set to false to turn auto tags off without removing the config."
+              },
+              "rules": {
+                "type": "array",
+                "description": "Tag rules, applied in order.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string",
+                      "description": "Tag template, for example \"SN:{hardware.identifiers.bios_serial|upper}\". Placeholders are {path|filter|filter:arg}; filters are upper, lower, trim, default:X, truncate:N, replace:find:with, split:sep:index, regex:pattern, first, last, count, join:sep, version:N (first N parts of a version, \"19.1\"), date (or date:format with YYYY, YY, MMM, MM, M, DD, D, ddd; reads YYYYMMDD, YYYY-MM-DD and month-day-year like 11 12 2026), days. A placeholder with no value skips the tag. Use {{ and }} for literal braces."
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Several tag templates for one rule."
+                    },
+                    "if": {
+                      "type": [
+                        "object",
+                        "array"
+                      ],
+                      "description": "Condition: { \"field\": path, test: value } with tests equals, notEquals, in, notIn, contains, matches (regex), exists, gt, gte, lt, lte, olderThanDays, newerThanDays, versionLt, versionLte, versionGt, versionGte, versionEq (versions compared part by part, so 19.10 > 19.9; separators such as . or _ do not matter); combine with { \"all\": [...] }, { \"any\": [...] }, { \"not\": {...} }. An array means all."
+                    },
+                    "forEach": {
+                      "type": "string",
+                      "description": "Path to an array; the rule runs once per element, which templates and conditions read as item (and its position as index)."
+                    },
+                    "color": {
+                      "type": "string",
+                      "description": "Tag color: #rgb, #rrggbb, or red, orange, yellow, green, teal, blue, purple, pink, gray, black, white."
+                    },
+                    "desktop": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Show this rule's tags in the remote desktop toolbar."
+                    },
+                    "colorWhen": {
+                      "type": "array",
+                      "description": "Color the rule's tags by condition: a list of { \"if\": condition, \"color\": color }; the first entry whose condition holds wins, an entry without \"if\" always holds, and with none \"color\" is used. For example red below a version and green from it.",
+                      "items": { "type": "object", "properties": { "if": { "type": ["object", "array"] }, "color": { "type": "string" } } }
+                    },
+                    "order": {
+                      "type": "number",
+                      "default": 100,
+                      "description": "Position of this rule's tags on the device: lower numbers come first. Rules without it count as 100, and rules with the same order keep the order they are listed in (or are sorted alphabetically with \"sort\": \"alpha\")."
+                    },
+                    "enabled": {
+                      "type": "boolean",
+                      "default": true
+                    }
+                  }
+                }
+              },
+              "colors": {
+                "type": "array",
+                "description": "Colors for any tag on a device, including tags set by hand: { \"tag\": name, \"color\": c } or { \"match\": regex, \"color\": c }.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string"
+                    },
+                    "match": {
+                      "type": "string"
+                    },
+                    "color": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "sort": {
+                "type": "string",
+                "enum": ["rules", "alpha"],
+                "default": "rules",
+                "description": "Order of generated tags with the same \"order\": the order their rules are listed in (config.json, then the group's, then the device's, then tag templates), or alphabetical."
+              },
+              "manualTags": {
+                "type": "string",
+                "enum": ["first", "last"],
+                "default": "first",
+                "description": "Show tags set by hand before or after the generated tags."
+              },
+              "uiCollectors": {
+                "type": "boolean",
+                "default": true,
+                "description": "Set to false so collectors can only be set in config.json. Rules, colors and tag templates can still be set on device groups and devices in the web UI. When true, collectors set in the web UI need file access rights (and registry access rights for registry collectors) on the device or group."
+              },
+              "desktopTags": {
+                "type": [
+                  "boolean",
+                  "array"
+                ],
+                "description": "Tags shown in the remote desktop toolbar: true for all, or a list of tag names and \"/regex/\" patterns."
+              },
+              "collect": {
+                "type": "object",
+                "description": "Values the agent collects for rules to read as collected.<name>. Names are 1 to 32 letters, digits, _ or -. Up to 32 collectors. The agent runs these as SYSTEM/root and anyone who can see a device can see the tags made from them.",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "ini",
+                        "regex",
+                        "dir",
+                        "fileinfo",
+                        "fileversion",
+                        "registry",
+                        "env"
+                      ],
+                      "description": "ini: value of key in path (optionally in [section]). regex: first capture group of pattern in the file at path. dir: entry of folder path whose name matches match, picked by pick. fileinfo: property (exists, size, mtime) of path. fileversion: version of the Windows program or library (.exe, .dll) at path, property file (File version, default) or product (Product version), as Properties > Details shows it. registry: Windows registry value key under path (HKLM\\\\... or HKU\\\\...). env: environment variable name."
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "array"
+                      ],
+                      "description": "File or folder, or a list of them tried in order until one gives a value."
+                    },
+                    "section": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "pattern": {
+                      "type": "string"
+                    },
+                    "match": {
+                      "type": "string"
+                    },
+                    "pick": {
+                      "type": "string",
+                      "enum": [
+                        "first",
+                        "last",
+                        "newest",
+                        "oldest",
+                        "count"
+                      ],
+                      "default": "last"
+                    },
+                    "property": {
+                      "type": "string",
+                      "enum": [
+                        "exists",
+                        "size",
+                        "mtime",
+                        "file",
+                        "product"
+                      ],
+                      "description": "fileinfo: exists (default), size or mtime. fileversion: file (default) or product."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "interval": {
+                      "type": "integer",
+                      "default": 60,
+                      "minimum": 1,
+                      "description": "Minutes between runs."
+                    }
+                  }
+                }
+              }
+            }
+          },
           "lockAgentDownload": {
             "type": "boolean",
             "default": false,
@@ -2215,6 +2573,11 @@
             "type": "boolean",
             "default": false,
             "description": "When enabled, the remote agents will submit there approximate location to MeshCentral, Use in combination with \"geoLocation\"."
+          },
+          "softwareManagement": {
+            "type": "boolean",
+            "default": true,
+            "description": "When set to false, disables installing Windows updates, installing packages (MSI on Windows; deb, rpm, Flatpak and AppImage on Linux) and uninstalling software from the Software tab for all users in this domain. Users also need the \"Manage Software\" device right, and \"Remote Commands\" to install packages."
           },
           "novnc": {
             "type": "boolean",
@@ -2301,6 +2664,12 @@
                 }
               }
             }
+          },
+          "iosDesktopHoldSeconds": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 300,
+            "description": "Seconds to wait for an iOS desktop broadcast to join a standard relay in this domain. If unset, uses settings.iosDesktopHoldSeconds or 60 seconds."
           },
           "consentMessages": {
             "type": "object",
@@ -2712,6 +3081,12 @@
                 ],
                 "default": "any",
                 "description": "Indicates the default linux terminal thats used when the user clicks the terminal connect button and disables the right mouse button on the terminal connect button when this is set."
+              },
+              "shellPolicy": {
+                "type": "string",
+                "enum": ["any", "admin", "user"],
+                "default": "any",
+                "description": "Restricts MeshAgent terminal connections to service-context shells (admin) or signed-in user shells (user). Both policies allow Linux Login Shell, which uses Linux account credentials."
               },
               "launchCommand": {
                 "type": "object",
@@ -3225,6 +3600,34 @@
             "default": true,
             "description": "When false, users can't get the clipboard of a remove device."
           },
+          "remotePrinting": {
+            "type": [
+              "boolean",
+              "object"
+            ],
+            "default": false,
+            "description": "Remote printing, off by default. Set to true, or to an object with \"enabled\": true, to let users turn it on in the remote desktop settings: a virtual printer is then installed on the remote device and documents printed to it are downloaded by the user's browser.",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": false,
+                "description": "Set to true to allow remote printing."
+              },
+              "printerName": {
+                "type": "string",
+                "default": "MeshCentral Printer",
+                "description": "Name of the printer installed on the remote device."
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 65535,
+                "default": 35500,
+                "description": "Local TCP port on 127.0.0.1 the agent listens on to receive print jobs from the printer."
+              }
+            },
+            "additionalProperties": false
+          },
           "localSessionRecording": {
             "type": "boolean",
             "default": true,
@@ -3314,7 +3717,7 @@
               "emailDelaySeconds": {
                 "type": "integer",
                 "default": 300,
-                "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email."
+                "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email. A device that disconnects and reconnects within this time, for example a reboot, is not reported."
               }
             },
             "required": [
@@ -3406,7 +3809,7 @@
               "emailDelaySeconds": {
                 "type": "integer",
                 "default": 300,
-                "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email."
+                "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email. A device that disconnects and reconnects within this time, for example a reboot, is not reported."
               }
             },
             "required": [
@@ -3442,7 +3845,7 @@
               "emailDelaySeconds": {
                 "type": "integer",
                 "default": 300,
-                "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email."
+                "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email. A device that disconnects and reconnects within this time, for example a reboot, is not reported."
               }
             }
           },
@@ -4248,7 +4651,7 @@
                   },
                   "groups": {
                     "type": "object",
-                    "description": "Group settings for OIDC",
+                    "description": "Group settings for OIDC. Group names may be case sensitive!",
                     "properties": {
                       "recursive": {
                         "type": "boolean",
@@ -4561,7 +4964,7 @@
         "emailDelaySeconds": {
           "type": "integer",
           "default": 300,
-          "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email."
+          "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email. A device that disconnects and reconnects within this time, for example a reboot, is not reported."
         }
       },
       "required": [
@@ -4597,7 +5000,7 @@
         "emailDelaySeconds": {
           "type": "integer",
           "default": 300,
-          "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email."
+          "description": "Time to wait before sending a device connection/disconnection notification email. If many events occur, they will be merged into a single email. A device that disconnects and reconnects within this time, for example a reboot, is not reported."
         }
       }
     },
