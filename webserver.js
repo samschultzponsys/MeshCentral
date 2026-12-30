@@ -11029,7 +11029,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
     function generateCustomCSSTags(customFilesObject, currentTemplate) {
         var cssTags = '';
         
-        cssTags += '<link keeplink=1 type="text/css" href="styles/custom.css" media="screen" rel="stylesheet" title="CSS" />\n    ';
+        cssTags += '<link keeplink=1 type="text/css" href="styles/custom.css?v=' + obj.styleVersion + '" media="screen" rel="stylesheet" title="CSS" />\n    ';
         
 
         if (customFilesObject) {
@@ -11120,7 +11120,7 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         if (domain && domain.themepack && isModernUI) {
             var themePath = obj.path.join(obj.parent.datapath, 'theme-pack', domain.themepack, 'public');
             if (obj.fs.existsSync(obj.path.join(themePath, 'styles', 'theme.css'))) {
-                cssTags += '<link keeplink=1 type="text/css" href="styles/theme.css" media="screen" rel="stylesheet" title="CSS" />\n    ';
+                cssTags += '<link keeplink=1 type="text/css" href="styles/theme.css?v=' + obj.styleVersion + '" media="screen" rel="stylesheet" title="CSS" />\n    ';
             }
         }
         return cssTags;
@@ -11138,11 +11138,15 @@ module.exports.CreateWebServer = function (parent, db, args, certificates, doneF
         return jsTags;
     }
 
+    // Added to style sheet links so that browsers and proxies don't use an old style sheet with a new page. Changes each time the server starts.
+    obj.styleVersion = Date.now().toString(36);
+
     // Return the correct render page arguments.
     function getRenderArgs(xargs, req, domain, page) {
         var minify = (domain.minify == true);
         if (req.query.minify == '1') { minify = true; } else if (req.query.minify == '0') { minify = false; }
         xargs.min = minify ? '-min' : '';
+        xargs.cssver = obj.styleVersion;
         xargs.titlehtml = domain.titlehtml;
         xargs.title = (domain.title != null) ? domain.title : 'MeshCentral';
         if (
